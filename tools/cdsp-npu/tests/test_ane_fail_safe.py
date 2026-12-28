@@ -98,6 +98,8 @@ class AneFailSafeTests(unittest.TestCase):
         self.dsp.mkdir()
         (self.dsp / "fastrpc_shell_unsigned_3").write_text("fw")
         (self.dsp / "libx1e_npu_skel.so").write_text("skel")
+        self.fw_dsp = self.base / "fw-dsp"
+        self.fw_dsp.mkdir()
         self.aned_bin = self.bin / "x1e-aned"
         self.aned_bin.write_text("#!/bin/sh\nexit 0\n")
         self.aned_bin.chmod(0o755)
@@ -127,6 +129,7 @@ class AneFailSafeTests(unittest.TestCase):
         env.update({
             "X1E_ANE_DISABLED_FILE": str(self.disabled_file),
             "X1E_DSP_DIR": str(self.dsp),
+            "X1E_FW_DSP_DIR": str(self.fw_dsp),
             "X1E_ANED_BIN": str(self.aned_bin),
             "X1E_ANED_PLIST": str(self.aned_plist),
             "X1E_NPUD_SOCK": str(self.sock),
@@ -201,6 +204,7 @@ class AneFailSafeTests(unittest.TestCase):
         env.update({
             "X1E_ANE_DISABLED_FILE": str(self.disabled_file),
             "X1E_DSP_DIR": str(self.dsp),
+            "X1E_FW_DSP_DIR": str(self.fw_dsp),
             "X1E_NPUD_BIN": str(self.fake_npud),
             "X1E_SYSCTL_BIN": str(self.sysctl),
             "X1E_SLEEP_BIN": shutil.which("true") or "/usr/bin/true",
@@ -239,6 +243,21 @@ class AneFailSafeTests(unittest.TestCase):
         proc = subprocess.run(["/bin/sh", str(NPUD_START)], env=self.npud_env(), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
         self.assertFalse(self.marker.exists())
+
+    def test_firmware_fallback_runtime_paths_are_accepted(self):
+        self.make_fake_npud()
+        (self.dsp / "fastrpc_shell_unsigned_3").unlink()
+        (self.dsp / "libx1e_npu_skel.so").unlink()
+        (self.fw_dsp / "fastrpc_shell_unsigned_3").write_text("shell")
+        (self.fw_dsp / "libx1e_npu_skel.so").write_text("skel")
+        proc = subprocess.run(["/bin/sh", str(NPUD_START)], env=self.npud_env(),
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(self.marker.exists())
+        proc = subprocess.run(["/bin/sh", str(BOOTSTRAP)], env=self.bootstrap_env(),
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("com.x1e.aned running", proc.stdout)
 
     def test_plists_encode_fail_safe_policy(self):
         npud = plistlib.loads((ANE / "com.x1e.npud.plist").read_bytes())

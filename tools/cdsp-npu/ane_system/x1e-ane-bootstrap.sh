@@ -7,9 +7,10 @@
 # nonzero for readiness failures so launchd does not crash-loop.
 set -eu
 
-DISABLED_FILE="${X1E_ANE_DISABLED_FILE:-/private/var/db/x1e-ane-disabled}"
-DSP_DIR="${X1E_DSP_DIR:-/usr/local/lib/dsp}"
-ANED_BIN="${X1E_ANED_BIN:-/usr/local/libexec/x1e-aned}"
+ DISABLED_FILE="${X1E_ANE_DISABLED_FILE:-/private/var/db/x1e-ane-disabled}"
+ DSP_DIR="${X1E_DSP_DIR:-/usr/local/lib/dsp}"
+ FW_DSP_DIR="${X1E_FW_DSP_DIR:-/private/var/firmware/qcom/x1e80100/LENOVO/83ED/dsp}"
+ ANED_BIN="${X1E_ANED_BIN:-/usr/local/libexec/x1e-aned}"
 ANED_PLIST="${X1E_ANED_PLIST:-/Library/LaunchDaemons/com.x1e.aned.plist}"
 NPUD_SOCK="${X1E_NPUD_SOCK:-/var/run/x1e-npud.sock}"
 ANE_STAT_BIN="${X1E_ANE_STAT_BIN:-/usr/local/bin/x1e-ane-stat}"
@@ -39,8 +40,13 @@ if [ -e "$DISABLED_FILE" ]; then
     exit 0
 fi
 
-if [ ! -x "$ANED_BIN" ] || [ ! -f "$ANED_PLIST" ] ||
-   [ ! -f "$DSP_DIR/fastrpc_shell_unsigned_3" ] || [ ! -f "$DSP_DIR/libx1e_npu_skel.so" ]; then
+ has_runtime() {
+     [ -f "$DSP_DIR/fastrpc_shell_unsigned_3" ] || [ -f "$FW_DSP_DIR/fastrpc_shell_unsigned_3" ]
+ }
+ has_skel() {
+     [ -f "$DSP_DIR/libx1e_npu_skel.so" ] || [ -f "$FW_DSP_DIR/libx1e_npu_skel.so" ]
+ }
+ if [ ! -x "$ANED_BIN" ] || [ ! -f "$ANED_PLIST" ] || ! has_runtime || ! has_skel; then
     echo "x1e-ane-bootstrap: missing DSP runtime or x1e-aned/plist; keeping stock ANE"
     rollback_apple_ane
     exit 0

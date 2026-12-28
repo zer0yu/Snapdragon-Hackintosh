@@ -6,23 +6,29 @@
 # CDSP transport does not become ready in time, preventing launchd crash loops.
 set -eu
 
-DISABLED_FILE="${X1E_ANE_DISABLED_FILE:-/private/var/db/x1e-ane-disabled}"
-DSP_DIR="${X1E_DSP_DIR:-/usr/local/lib/dsp}"
-NPUD_BIN="${X1E_NPUD_BIN:-/usr/local/bin/x1e-npud}"
-SYSCTL_BIN="${X1E_SYSCTL_BIN:-/usr/sbin/sysctl}"
-SLEEP_BIN="${X1E_SLEEP_BIN:-/bin/sleep}"
-READY_TIMEOUT="${X1E_CDSP_READY_TIMEOUT:-20}"
+ DISABLED_FILE="${X1E_ANE_DISABLED_FILE:-/private/var/db/x1e-ane-disabled}"
+ DSP_DIR="${X1E_DSP_DIR:-/usr/local/lib/dsp}"
+ FW_DSP_DIR="${X1E_FW_DSP_DIR:-/private/var/firmware/qcom/x1e80100/LENOVO/83ED/dsp}"
+ NPUD_BIN="${X1E_NPUD_BIN:-/usr/local/bin/x1e-npud}"
+ SYSCTL_BIN="${X1E_SYSCTL_BIN:-/usr/sbin/sysctl}"
+ SLEEP_BIN="${X1E_SLEEP_BIN:-/bin/sleep}"
+ READY_TIMEOUT="${X1E_CDSP_READY_TIMEOUT:-240}"
 
 if [ -e "$DISABLED_FILE" ]; then
     echo "x1e-npud-start: disabled via $DISABLED_FILE"
     exit 0
 fi
 
-if [ ! -f "$DSP_DIR/fastrpc_shell_unsigned_3" ] || [ ! -f "$DSP_DIR/libx1e_npu_skel.so" ] ||
-   [ ! -x "$NPUD_BIN" ]; then
-    echo "x1e-npud-start: missing DSP runtime or x1e-npud; skipping"
-    exit 0
-fi
+ has_runtime() {
+     [ -f "$DSP_DIR/fastrpc_shell_unsigned_3" ] || [ -f "$FW_DSP_DIR/fastrpc_shell_unsigned_3" ]
+ }
+ has_skel() {
+     [ -f "$DSP_DIR/libx1e_npu_skel.so" ] || [ -f "$FW_DSP_DIR/libx1e_npu_skel.so" ]
+ }
+ if ! has_runtime || ! has_skel || [ ! -x "$NPUD_BIN" ]; then
+     echo "x1e-npud-start: missing DSP runtime or x1e-npud; skipping"
+     exit 0
+ fi
 
 if [ "${X1E_CDSP_READY_SKIP:-0}" != "1" ]; then
     waited=0

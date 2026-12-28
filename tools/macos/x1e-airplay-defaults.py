@@ -135,6 +135,54 @@ def apply(root: Path) -> list[str]:
     return changes
 
 
+def _local_user_homes(root: Path) -> list[tuple[Path, int, int]]:
+    """Console/local user homes that shadow the system defaults domain."""
+    if root != Path("/") or os.geteuid() != 0:
+        return []
+    users = root / "Users"
+    if not users.is_dir():
+        return []
+    homes: list[tuple[Path, int, int]] = []
+    try:
+        entries = sorted(users.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return []
+    for home in entries:
+        if not home.is_dir() or home.name == "Shared":
+            continue
+        try:
+            st = home.stat()
+        except OSError:
+            continue
+        if st.st_uid >= 500 and (home / "Library").is_dir():
+            homes.append((home, st.st_uid, st.st_gid))
+    return homes
+
+
+def _check_with_users(root: Path) -> tuple[bool, list[str]]:
+    ok, problems = check(root)
+    for home, _, _ in _local_user_homes(root):
+        home_ok, home_problems = check(home)
+        ok = ok and home_ok
+        problems.extend(f"{home.name}: {problem}" for problem in home_problems)
+    return ok, problems
+
+
+def _apply_with_users(root: Path) -> list[str]:
+    changes = apply(root)
+    for home, uid, gid in _local_user_homes(root):
+        try:
+            more = apply(home)
+            for rel, _, _ in SETTINGS:
+                path = home / rel
+                if path.exists():
+                    os.chown(path, uid, gid)
+        except (OSError, ValueError, RuntimeError, plistlib.InvalidFileException) as error:
+            raise RuntimeError(f"user {home.name}: {error}") from error
+        changes.extend(f"{home.name}/{change}" for change in more)
+    return changes
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("/"))
@@ -143,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = args.root
     if args.check:
-        ok, problems = check(root)
+        ok, problems = _check_with_users(root)
         if args.json:
             print(json.dumps({"ok": ok, "problems": problems}, indent=2))
         else:
@@ -152,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             print("airplay-defaults: OK" if ok else f"airplay-defaults: {len(problems)} problem(s)")
         return 0 if ok else 1
     try:
-        changes = apply(root)
+        changes = _apply_with_users(root)
     except (OSError, ValueError, RuntimeError, plistlib.InvalidFileException) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
