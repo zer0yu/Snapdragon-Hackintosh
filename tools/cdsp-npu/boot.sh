@@ -10,8 +10,11 @@ fail() { echo "x1e-npu: $*" >&2; exit 1; }
 read_knob() { sysctl -n "debug.x1e_$1" 2>/dev/null; }
 set_knob() { sysctl -w "debug.x1e_$1=$2" >/dev/null || fail "cannot set $1"; }
 
-video_ready() {
-    pgrep -x WindowServer >/dev/null || return 1
+window_ready() {
+    pgrep -x WindowServer >/dev/null
+}
+
+vpu_ready() {
     case $(read_knob vpu_status) in
         'st=20 err=0 '*' sysErr=0 '* ) return 0 ;;
         *) return 1 ;;
@@ -53,14 +56,23 @@ read_knob cdsp_coherent >/dev/null || fail "missing CDSP coherency support"
 
 # The VPU and CDSP both initialize the applications SMMU during startup.
 # WindowServer can appear long before the first VPU initialization completes.
+# VPU33 itself is initialized lazily on the first encode/decode session, so a
+# cold boot without video use would otherwise wait forever for st=20.  Request
+# the kernel's documented boot+SYS_INIT bring-up once when needed, and let the
+# initialized VPU idle-collapse after CDSP has claimed its own SMMU context.
+vpu_booted=0
 case $(read_knob cdsp_pas) in
     0)
-        # Let login and the first hardware video sessions settle. Readiness
-        # alone was insufficient on 26C60. Never boot on a timeout.
+        # Let login settle before taking the VPU SMMU context bank.
         sleep 60
-        wait_for video_ready 90
+        wait_for window_ready 90
+        if ! vpu_ready; then
+            set_knob vpu_ctrl 2
+            vpu_booted=1
+        fi
+        wait_for vpu_ready 30
         sleep 3
-        video_ready || fail 'VPU readiness changed'
+        window_ready && vpu_ready || fail 'VPU readiness changed'
         [ "$(read_knob cdsp_pas)" = 0 ] || fail 'PAS stage changed'
         echo 'x1e-npu: VPU ready, starting CDSP'
         set_knob cdsp_fw 1
@@ -72,4 +84,7 @@ wait_for transport_ready 15
 [ "$(read_knob cdsp_irq)" = 1 ] || set_knob cdsp_irq 1
 [ "$(read_knob cdsp_coherent)" = 1 ] || set_knob cdsp_coherent 1
 npud_ready || fail 'CDSP settings did not take effect'
+if [ "$vpu_booted" = 1 ]; then
+    set_knob vpu_ctrl 101
+fi
 echo 'x1e-npu: transport ready'

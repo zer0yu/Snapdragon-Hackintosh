@@ -1193,6 +1193,16 @@ command = "python3 tools/cdsp-npu/tests/test_ane_fail_safe.py"
 timeout = 90
 
 [[test]]
+id = "cdsp-boot"
+description = "CDSP/NPUD boot wrapper: lazy VPU bring-up, SMMU ordering, transport checks and idle collapse"
+paths = [
+  "tools/cdsp-npu/boot.sh",
+  "tools/cdsp-npu/tests/test_boot.py",
+]
+command = "python3 tools/cdsp-npu/tests/test_boot.py"
+timeout = 30
+
+[[test]]
 id = "phase2-tooling"
 description = "P2-00 Phase-2 verifier/installer/rollback/verify-on-device tooling and negative fixtures"
 paths = [

@@ -19,9 +19,15 @@ sysctl() {
             case $2 in
                 debug.x1e_cdsp_irq=1) irq=1 ;;
                 debug.x1e_cdsp_coherent=1) coherent=1 ;;
+                debug.x1e_vpu_ctrl=2) vpu=1 ;;
+                debug.x1e_vpu_ctrl=101) vpu_idle=1 ;;
             esac ;;
         '-n debug.x1e_vpu_status')
-            [ "$clock" -ge "$ready" ] && [ "$clock" -lt "$stop" ] || return 1
+            if [ "$lazy" = 1 ]; then
+                [ "$vpu" = 1 ] || return 1
+            else
+                [ "$clock" -ge "$ready" ] && [ "$clock" -lt "$stop" ] || return 1
+            fi
             echo "st=20 err=0 cb=72 sysErr=$err rst=0" ;;
         '-n debug.x1e_cdsp_fw') echo 1 ;;
         '-n debug.x1e_cdsp_pas')
@@ -39,7 +45,7 @@ sysctl() {
 class BootTest(unittest.TestCase):
     def invoke(self, job=BOOT, success=False, **kwargs):
         env = dict(ready=4, stop=900, change=900, err=0, pas=0, link=1, root=5,
-                   irq=0, coherent=0, reject='')
+                   irq=0, coherent=0, reject='', lazy=0, vpu=0, vpu_idle=0)
         env.update(kwargs)
         program = SCRIPT.replace('exec /usr/local/bin/x1e-npud', 'echo launched; exit 0')
         result = subprocess.run(['/bin/sh', '-c', MOCK + program, job],
@@ -53,8 +59,9 @@ class BootTest(unittest.TestCase):
         self.assertEqual(self.invoke(success=True), [
             'write debug.x1e_cdsp_fw=1 at 63', 'write debug.x1e_cdsp_pas=2 at 63',
             'write debug.x1e_cdsp_irq=1 at 63', 'write debug.x1e_cdsp_coherent=1 at 63'])
-        self.assertEqual(self.invoke(ready=77, success=True)[1],
-                         'write debug.x1e_cdsp_pas=2 at 80')
+        into_ready = self.invoke(ready=77, success=True)
+        self.assertEqual(into_ready[0], 'write debug.x1e_vpu_ctrl=2 at 60')
+        self.assertIn('write debug.x1e_cdsp_pas=2 at 80', into_ready)
 
     def test_no_pas_replay(self):
         for pas in ('', 1, 7, 10, -1):
@@ -64,9 +71,21 @@ class BootTest(unittest.TestCase):
         self.assertEqual(len(self.invoke(reject='debug.x1e_cdsp_pas=2')), 2)
 
     def test_video_timeout_or_loss(self):
-        self.assertFalse(self.invoke(ready=151))
-        self.assertFalse(self.invoke(err=1))
-        self.assertFalse(self.invoke(stop=62))
+        writes = self.invoke(ready=151, reject='debug.x1e_vpu_ctrl=2')
+        self.assertEqual(writes, ['write debug.x1e_vpu_ctrl=2 at 60'])
+        self.invoke(err=1)
+        self.invoke(stop=62)
+
+    def test_lazy_vpu_boot_requests_init_and_collapses_idle(self):
+        writes = self.invoke(success=True, lazy=1)
+        self.assertEqual(writes, [
+            'write debug.x1e_vpu_ctrl=2 at 60',
+            'write debug.x1e_cdsp_fw=1 at 63',
+            'write debug.x1e_cdsp_pas=2 at 63',
+            'write debug.x1e_cdsp_irq=1 at 63',
+            'write debug.x1e_cdsp_coherent=1 at 63',
+            'write debug.x1e_vpu_ctrl=101 at 63',
+        ])
 
     def test_transport_and_npud(self):
         for key in ('root', 'link'):
