@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host unit test for patches/xnu-x1e/0047-x1e-large-anon-mmap-natural-align.patch.
+// Host unit test for patches/xnu-x1e/0048-x1e-large-anon-mmap-natural-align.patch.
 //
 /*
  * Build & run (patched, must PASS under ASan+UBSan):
@@ -182,7 +182,7 @@ mock_mach_vm_map_kernel(mock_vm_map_t *m, vm_map_offset_t *user_addr,
     return KERN_NO_SPACE;
 }
 
-/* Exact anonymous-mmap logic from 0047-x1e-large-anon-mmap-natural-align.patch */
+/* Exact anonymous-mmap logic from 0048-x1e-large-anon-mmap-natural-align.patch */
 static int
 sim_mmap_anon(mock_vm_map_t *user_map, vm_map_offset_t *addr_inout,
     vm_map_size_t user_size, int prot, int flags,

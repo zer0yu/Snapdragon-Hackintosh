@@ -640,3 +640,272 @@ paths = [
 ]
 command = "python3 -m unittest tools/stage1-kc/test_kc_layout_x1e.py -v"
 timeout = 60
+
+# --- 2026-12-28 PR integration (PR #88-#152) host regressions ---
+
+[[test]]
+id = "clock-floor"
+description = "Cross-OS monotonic clock-floor daemon and LaunchDaemon plist (PR #97)"
+paths = [
+  "tools/macos/x1e-clock-floor.sh",
+  "tools/macos/com.x1e.clock-floor.plist",
+  "tools/macos/test_clock_floor.py",
+]
+command = "python3 -m unittest tools/macos/test_clock_floor.py -v"
+timeout = 60
+
+[[test]]
+id = "speaker-start"
+description = "WSA8845 enable waits for valid DSP playback and failure reset guards (PR #105)"
+paths = [
+  "tools/stage1-kc/native-audio/X1EAudioEngine.h",
+  "tools/stage1-kc/native-audio/test_speaker_start.py",
+]
+command = "python3 tools/stage1-kc/native-audio/test_speaker_start.py"
+timeout = 120
+
+[[test]]
+id = "audio-idle-policy"
+description = "Audio idle poll backoff policy (PR #131)"
+paths = [
+  "tools/stage1-kc/native-audio/X1EAudioIdlePolicy.h",
+  "tools/stage1-kc/native-audio/test_audio_idle_policy.cpp",
+  "tools/stage1-kc/native-audio/X1EAudioEngine.h",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-audio tools/stage1-kc/native-audio/test_audio_idle_policy.cpp -o {tmp}/test_audio_idle_policy && {tmp}/test_audio_idle_policy"
+timeout = 60
+
+[[test]]
+id = "cdsp-idle-policy"
+description = "CDSP idle poll backoff policy (PR #140)"
+paths = [
+  "tools/stage1-kc/native-cdsp/X1ECdspIdlePolicy.h",
+  "tools/stage1-kc/native-cdsp/test_cdsp_idle_policy.cpp",
+  "tools/stage1-kc/native-cdsp/X1ECdspService.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-cdsp tools/stage1-kc/native-cdsp/test_cdsp_idle_policy.cpp -o {tmp}/test_cdsp_idle_policy && {tmp}/test_cdsp_idle_policy"
+timeout = 60
+
+[[test]]
+id = "fastrpc-poll-policy"
+description = "FastRPC response poll backoff policy (PR #131)"
+paths = [
+  "tools/stage1-kc/native-display/X1EFastRpcPollPolicy.h",
+  "tools/stage1-kc/native-display/test_fastrpc_poll_policy.cpp",
+  "tools/stage1-kc/native-display/X1EFastRpcStd.h",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_fastrpc_poll_policy.cpp -o {tmp}/test_fastrpc_poll_policy && {tmp}/test_fastrpc_poll_policy"
+timeout = 60
+
+[[test]]
+id = "vpu-idle-policy"
+description = "VPU33 idle collapse circuit-breaker policy (PR #140)"
+paths = [
+  "tools/stage1-kc/native-video/X1EVpuIdlePolicy.h",
+  "tools/stage1-kc/native-video/test_vpu_idle_policy.cpp",
+  "tools/stage1-kc/native-video/X1EVpu33Engine.h",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-video tools/stage1-kc/native-video/test_vpu_idle_policy.cpp -o {tmp}/test_vpu_idle_policy && {tmp}/test_vpu_idle_policy"
+timeout = 60
+
+[[test]]
+id = "decoder-finish"
+description = "VT decoder stops after queued frames are delivered (PR #99)"
+platforms = ["darwin"]
+paths = [
+  "tools/stage1-kc/native-video/daemon/X1EVtDecoder.h",
+  "tools/stage1-kc/native-video/test_decoder_finish.mm",
+  "tools/stage1-kc/native-video/X1EVpu33DecFixture.h",
+]
+command = "cd tools/stage1-kc/native-video && clang++ -O1 -std=c++20 -fobjc-arc -framework Foundation -framework IOKit -framework CoreMedia -framework CoreVideo -framework VideoToolbox test_decoder_finish.mm -o {tmp}/test_decoder_finish && {tmp}/test_decoder_finish"
+timeout = 120
+
+[[test]]
+id = "backlight-floor"
+description = "OLED backlight active minimum clamp (PR #90)"
+paths = [
+  "tools/stage1-kc/native-display/X1EBacklight.h",
+  "tools/stage1-kc/native-display/test_backlight.cpp",
+  "tools/stage1-kc/native-display/X1EGopDisplay.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_backlight.cpp -o {tmp}/test_backlight && {tmp}/test_backlight"
+timeout = 60
+
+[[test]]
+id = "wifi-power-policy"
+description = "Apple80211 kPower idempotence policy (PR #113)"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EApple80211Power.h",
+  "tools/stage1-kc/native-wifi/test_wifi_power_policy.cpp",
+  "tools/stage1-kc/native-wifi/X1EApple80211.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_power_policy.cpp -o {tmp}/test_wifi_power_policy && {tmp}/test_wifi_power_policy"
+timeout = 60
+
+[[test]]
+id = "wifi-phy-ie"
+description = "802.11be PHY mode and VHT/EHT 160 MHz IE reporting (PR #114)"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EApple80211Phy.h",
+  "tools/stage1-kc/native-wifi/test_wifi_phy_ie.cpp",
+  "tools/stage1-kc/native-wifi/X1EApple80211.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_phy_ie.cpp -o {tmp}/test_wifi_phy_ie && {tmp}/test_wifi_phy_ie"
+timeout = 60
+
+[[test]]
+id = "wifi-sleep-mask"
+description = "DWC MSI mask during s2idle sleep (PR #95)"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EWifiSleepMask.h",
+  "tools/stage1-kc/native-wifi/test_wifi_sleep_mask.cpp",
+  "tools/stage1-kc/native-wifi/X1EWifi.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_sleep_mask.cpp -o {tmp}/test_wifi_sleep_mask && {tmp}/test_wifi_sleep_mask"
+timeout = 60
+
+[[test]]
+id = "wifi-awdl-idle-ps"
+description = "AWDL demand-only idle power-save policy (PR #131)"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EAwdlIdlePsPolicy.h",
+  "tools/stage1-kc/native-wifi/test_awdl_idle_ps.cpp",
+  "tools/stage1-kc/native-wifi/WifiAwdlCore.h",
+  "tools/stage1-kc/native-wifi/X1EWifiAwdl.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_awdl_idle_ps.cpp -o {tmp}/test_awdl_idle_ps && {tmp}/test_awdl_idle_ps"
+timeout = 60
+
+[[test]]
+id = "awdl-hwdp-quiesce"
+description = "AWDL HWDP teardown before STA preemption and ath12k_mac_op_stop (PR #118)"
+paths = [
+  "tools/stage5-wifi/ath12k_awdl_hwdp_quiesce.py",
+  "tools/stage5-wifi/ath12k_awdl_restart.py",
+  "tools/stage5-wifi/test-awdl-hwdp-quiesce.py",
+  "patches/drivers/Ath12kWifi-x1e-overlay.patch",
+]
+command = "python3 tools/stage5-wifi/test-awdl-hwdp-quiesce.py"
+timeout = 120
+
+[[test]]
+id = "wmi-scan-priority"
+description = "ath12k WMI_START_SCAN_CMDID scan_priority wire field (PR #119)"
+paths = [
+  "tools/stage5-wifi/ath12k_wmi_scan_priority.py",
+  "tools/stage5-wifi/test-wmi-scan-priority.py",
+  "tools/stage5-wifi/build-ath12k-objs.py",
+]
+command = "python3 tools/stage5-wifi/test-wmi-scan-priority.py"
+timeout = 120
+
+[[test]]
+id = "usb-irq-policy"
+description = "xHCI GICv3 level IRQ acknowledge and storm fallback policy (PR #126)"
+paths = [
+  "tools/stage1-kc/native-usb/X1EUsbIrqPolicy.h",
+  "tools/stage1-kc/native-usb/test_usb_irq_policy.cpp",
+  "tools/stage1-kc/native-usb/X1EUsbXhci.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-usb tools/stage1-kc/native-usb/test_usb_irq_policy.cpp -o {tmp}/test_usb_irq_policy && {tmp}/test_usb_irq_policy"
+timeout = 60
+
+[[test]]
+id = "usb4-rx-policy"
+description = "USB4 RX idle defer policy (PR #126)"
+paths = [
+  "tools/stage1-kc/native-usb4/X1EUsb4RxPolicy.h",
+  "tools/stage1-kc/native-usb4/test_usb4_rx_policy.cpp",
+  "tools/stage1-kc/native-usb4/X1EUsb4R1Kernel.h",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-usb4 tools/stage1-kc/native-usb4/test_usb4_rx_policy.cpp -o {tmp}/test_usb4_rx_policy && {tmp}/test_usb4_rx_policy"
+timeout = 60
+
+[[test]]
+id = "gpu-slumber-policy"
+description = "GPU slumber wake fence and PM4 policy (PR #96/#98)"
+paths = [
+  "tools/stage1-kc/native-gpu/X1EGpuSlumberPolicy.h",
+  "tools/stage1-kc/native-gpu/test_gpu_slumber.cpp",
+  "tools/stage1-kc/native-gpu/X1EAdrenoCp.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-gpu tools/stage1-kc/native-gpu/test_gpu_slumber.cpp -o {tmp}/test_gpu_slumber && {tmp}/test_gpu_slumber"
+timeout = 60
+
+[[test]]
+id = "gpu-slumber-prime"
+description = "GPU wake ring 0 YIELD prime sequence (PR #98)"
+paths = [
+  "tools/stage1-kc/native-gpu/test_slumber_prime.py",
+  "tools/stage1-kc/native-gpu/X1EAdrenoCp.cpp",
+]
+command = "python3 tools/stage1-kc/native-gpu/test_slumber_prime.py"
+timeout = 60
+
+[[test]]
+id = "gpu-ring-deps"
+description = "GPU cross-ring write-dependency wait policy (PR #138)"
+paths = [
+  "tools/stage1-kc/native-gpu/X1ERingDeps.h",
+  "tools/stage1-kc/native-gpu/test_gpu_ring_deps.cpp",
+  "tools/stage1-kc/native-gpu/NativeAdrenoABI.h",
+  "tools/stage1-kc/native-gpu/X1EAdrenoCp.cpp",
+  "tools/stage1-kc/native-gpu/X1EAdrenoService.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-gpu tools/stage1-kc/native-gpu/test_gpu_ring_deps.cpp -o {tmp}/test_gpu_ring_deps && {tmp}/test_gpu_ring_deps"
+timeout = 60
+
+[[test]]
+id = "gpu-scanout-fences"
+description = "GPU scanout fence and manifest truncation policy (PR #137/#145)"
+paths = [
+  "tools/stage1-kc/native-gpu/X1ESurfaceFence.h",
+  "tools/stage1-kc/native-gpu/X1EAdrenoPreempt.h",
+  "tools/stage1-kc/native-gpu/test_scanout_fences.cpp",
+  "tools/stage1-kc/native-gpu/X1EAdrenoService.cpp",
+]
+command = "clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-gpu tools/stage1-kc/native-gpu/test_scanout_fences.cpp -o {tmp}/test_scanout_fences && {tmp}/test_scanout_fences"
+timeout = 60
+
+[[test]]
+id = "trackpad-pauses"
+description = "Trackpad touch pause preservation and PTP/MT2 state (PR #146)"
+paths = [
+  "tools/stage1-kc/native-input/X1ETrackpad.h",
+  "tools/stage1-kc/native-input/hid-mt2.c",
+  "tools/stage1-kc/native-input/hid-mt2.h",
+  "tools/stage1-kc/native-input/hid-ptp.c",
+  "tools/stage1-kc/native-input/test_trackpad.cpp",
+]
+command = "clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-input -c tools/stage1-kc/native-input/hid-mt2.c -o {tmp}/hid-mt2.o && clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-input -c tools/stage1-kc/native-input/hid-ptp.c -o {tmp}/hid-ptp.o && clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-input tools/stage1-kc/native-input/test_trackpad.cpp {tmp}/hid-mt2.o {tmp}/hid-ptp.o -o {tmp}/test_trackpad && {tmp}/test_trackpad"
+timeout = 60
+
+[[test]]
+id = "xnu-mmap-align"
+description = "Large PROT_NONE mmap natural alignment on 39-bit VA (PR #124)"
+paths = [
+  "patches/xnu-x1e/0048-x1e-large-anon-mmap-natural-align.patch",
+  "tools/stage1-kc/test_x1e_mmap_align.c",
+]
+command = "clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined tools/stage1-kc/test_x1e_mmap_align.c -o {tmp}/test_x1e_mmap_align && {tmp}/test_x1e_mmap_align"
+timeout = 60
+
+[[test]]
+id = "metal-bicubic-linear"
+description = "SPI bicubic sampler filter mapping (PR #123)"
+paths = [
+  "tools/stage4-native-metal/prepare-frontend.py",
+  "tools/stage4-native-metal/test_bicubic_linear.py",
+]
+command = "python3 tools/stage4-native-metal/test_bicubic_linear.py"
+timeout = 60
+
+[[test]]
+id = "metal-b38-pitch"
+description = "Lossless 10-bit &b38 IOSurface tiled pitch (PR #115)"
+paths = [
+  "tools/stage4-native-metal/prepare-frontend.py",
+  "tools/stage4-native-metal/test_lossless_b38_pitch.py",
+]
+command = "python3 tools/stage4-native-metal/test_lossless_b38_pitch.py"
+timeout = 60
