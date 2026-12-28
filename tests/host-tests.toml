@@ -1191,3 +1191,12 @@ paths = [
 ]
 command = "python3 tools/cdsp-npu/tests/test_ane_fail_safe.py"
 timeout = 90
+
+[[test]]
+id = "phase2-tooling"
+description = "P2-00 Phase-2 verifier/installer/rollback/verify-on-device tooling and negative fixtures"
+paths = [
+  "tools/phase2/**",
+]
+command = "python3 tools/phase2/test_phase2_tools.py"
+timeout = 120
