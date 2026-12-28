@@ -1081,9 +1081,11 @@ private:
                 }
             }
 
-            /* 轮询 VPU 输出事件（仅 1ms，避免阻塞编码会话） */
+            /* Poll VPU output without a kernel-side busy wait; when a frame is
+             * in flight the worker paces itself below instead of waking every
+             * millisecond. */
             X1EVtVpuDecPollResp ev{};
-            const int pr = (vpuSlot != UINT32_MAX) ? bridge.decPoll(vpuSlot, ev, haveSubmitted ? 1u : 0u) : -1;
+            const int pr = (vpuSlot != UINT32_MAX) ? bridge.decPoll(vpuSlot, ev, 0u) : -1;
             if (pr > 0) {
                 lastProgress = std::chrono::steady_clock::now();
                 uint32_t dfl = 1u;
@@ -1171,7 +1173,19 @@ private:
 
             std::unique_lock<std::mutex> lk(mu);
             if (!stopping && !faulted) {
-                cv.wait_for(lk, std::chrono::milliseconds((!frames.empty() || haveSubmitted) ? 1 : 5));
+                if (!frames.empty() || haveSubmitted) {
+                    /* One 16 ms cadence keeps a single active decoder near
+                     * 60 wakes/s (well below the 45k/300 s wakeup limit) while
+                     * still draining hardware output before the next 30 fps
+                     * frame is due.  New guest submissions wake us immediately. */
+                    cv.wait_for(lk, std::chrono::milliseconds(16));
+                } else {
+                    /* No hardware work in flight: sleep until a frame, dfin or
+                     * teardown arrives instead of polling an idle session. */
+                    cv.wait(lk, [this] {
+                        return stopping || faulted || finishWanted || !frames.empty();
+                    });
+                }
             }
         }
 

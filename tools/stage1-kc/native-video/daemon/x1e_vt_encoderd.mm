@@ -3328,7 +3328,7 @@ int main(int argc, char **argv) {
         if (!gRunning) break;
         IOReturn wr = IODataQueueWaitForAvailableData(gBridge.rxQueue, gBridge.notifyPort);
         if (wr != kIOReturnSuccess && gRunning) {
-            usleep(1000);
+            usleep(10000);
         }
     }
 

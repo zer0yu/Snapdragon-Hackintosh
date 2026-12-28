@@ -74,6 +74,7 @@ ioreg -l -w 0 | grep -E 'X1EGpuIdleUnpins|X1EGpuIdleUnpinMiB|X1EGpuSlumberEntrie
 
 ### 电池睡眠保护与 Wi-Fi 睡眠预算（2026-12-28，仅源码与测试）
 
+- `x1e-vt-encoderd` 在解码进行时不再每 1 ms 轮询 VPU 输出：worker 以 16 ms 节奏轮询并在空闲时事件驱动睡眠，主循环回退改为 10 ms。2026-12-28/29 在 26C62 上更新用户态后实测：30 fps HEVC 会话 300/300 帧解码、0 错误；稳态唤醒由上轮 45,099 次/~11 s 告警降至启动样本后的约 24 次/s。
 - `X1EGopDisplay.cpp` 在进入睡眠时启用 `X1EBatterySleepGuard`：睡眠期间看似 AC 掉电的瞬时 PMIC/GLINK 更新会被保留到唤醒，而真实拔出、满电与限充转换会正常通过；唤醒重查会记录日志（`X1EBattery` IORegistry 的 `guard=`）。该保护不替代必须的 AC/充电正确性与原始 mWh 真机验证。
 - `X1EWifi::setPowerState(kOff)` 仅同步静默 AWDL，把射频关闭、可选的 MHI M3 进入与 worker 停放交给 Wi-Fi worker 执行，并返回 4 s IOPM 延迟应答期限（`X1EWifiSleepPolicy.h`；worker 预算 3 s）。worker 先排空已排队的关射频操作（`nw_wifi_teardown_pending` 清零），再请求进入 M3；M3 失败时降级为 mode-1（关射频 + 停放）；射频排空未完成时恢复 radio-on/no-park 回退，不误报 mode-1。不再调用 `cancelSystemSleep`（旧的 200 ms 预算加取消导致了 `x1e.cancelled` 反复自唤醒），并用单调 sleep/wake generation 防止延迟 worker 在唤醒后停放。host 测试覆盖策略 helper，但真机睡眠/唤醒与 IP 连续性在获批构建部署前仍为 BLOCKED。
 
