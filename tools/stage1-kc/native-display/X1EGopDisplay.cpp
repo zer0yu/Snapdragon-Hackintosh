@@ -4859,12 +4859,9 @@ static void x1eBattPublishServicesLocked()
     // 先完整写入所有电池与适配器属性，再按顺序原子对外发布服务，防 powerd 首次早读竞态
     gX1ESmartBattery->publishSnapshot(gX1EBattSnap);
 
-    const uint32_t mvNow = (gX1EBattSnap.voltageMv >= 5000u) ? gX1EBattSnap.voltageMv :
-                           (gX1EBattSnap.designMv >= 5000u ? gX1EBattSnap.designMv : x1e_batt::kNominalVoltageMv);
-    const uint32_t divMv = (gX1EBattSnap.designMv >= 5000u) ? gX1EBattSnap.designMv : mvNow;
-    const uint32_t rawCurMah = x1e_batt::capacityMah(gX1EBattSnap.curCap, gX1EBattSnap.powerUnit, divMv);
-    const uint32_t rawFullMah = x1e_batt::capacityMah(gX1EBattSnap.fullCap, gX1EBattSnap.powerUnit, divMv);
-    const uint32_t rawDesMah = x1e_batt::capacityMah(gX1EBattSnap.designCap, gX1EBattSnap.powerUnit, divMv);
+    const uint32_t rawCurMah = x1e_batt::capacityMah(gX1EBattSnap.curCap, gX1EBattSnap.powerUnit, gX1EBattSnap.designMv);
+    const uint32_t rawFullMah = x1e_batt::capacityMah(gX1EBattSnap.fullCap, gX1EBattSnap.powerUnit, gX1EBattSnap.designMv);
+    const uint32_t rawDesMah = x1e_batt::capacityMah(gX1EBattSnap.designCap, gX1EBattSnap.powerUnit, gX1EBattSnap.designMv);
     const bool packReady = gX1EBattSnap.cycleCount < 0xFFFFu &&
         rawDesMah > 0u && rawDesMah <= 25000u &&
         rawFullMah >= 1000u && rawFullMah <= 25000u &&

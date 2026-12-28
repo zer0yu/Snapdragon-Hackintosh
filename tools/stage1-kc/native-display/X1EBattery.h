@@ -260,10 +260,7 @@ struct BattSnapshot {
 
 static inline uint32_t capacityMah(uint32_t value, uint32_t powerUnit, uint32_t designMv = 0u)
 {
-    const uint32_t mv = (designMv >= 5000u) ? designMv : kNominalVoltageMv;
-    return powerUnit == 0u
-        ? static_cast<uint32_t>((static_cast<uint64_t>(value) * 1000ULL) / mv)
-        : value;
+    return x1e_batt_policy::capacityToMah(value, powerUnit, designMv);
 }
 
 static inline bool dictionarySetNumber(OSDictionary *dictionary, const char *key, int64_t value, unsigned bits = 32u)
@@ -296,12 +293,11 @@ static inline OSDictionary *createBatteryData(const BattSnapshot &s)
     if (!data) return nullptr;
     const uint32_t mvNow = (s.voltageMv >= 5000u) ? s.voltageMv :
                            (s.designMv >= 5000u ? s.designMv : kNominalVoltageMv);
-    // powerUnit==0(mWh) 且 designMv==0 时必须使用固定标称电压换算 mAh，
-    // 禁止用实时电压 mvNow 作分母（防止拔电电压跌落导致 mAh 反向虚涨、低估真实耗电）
-    const uint32_t divMv = (s.designMv >= 5000u) ? s.designMv : kNominalVoltageMv;
-    const uint32_t remaining = capacityMah(s.curCap, s.powerUnit, divMv);
-    const uint32_t maximum = capacityMah(s.fullCap, s.powerUnit, divMv);
-    const uint32_t design = capacityMah(s.designCap, s.powerUnit, divMv);
+    // powerUnit==0(mWh) 时所有发布路径统一用有效设计电压（无效则固定 7720 mV）换算 mAh，
+    // 禁止用实时电压 mvNow 作容量分母（防止负载压降导致容量虚涨/跳变）。
+    const uint32_t remaining = capacityMah(s.curCap, s.powerUnit, s.designMv);
+    const uint32_t maximum = capacityMah(s.fullCap, s.powerUnit, s.designMv);
+    const uint32_t design = capacityMah(s.designCap, s.powerUnit, s.designMv);
     const uint32_t toEmptyMin = x1e_batt_policy::secondsToMinutes(s.times.tteSec);
     bool ok = dictionarySetString(data, "Serial", s.stableSerial[0] ? s.stableSerial : "X1E-BATTERY") &&
         dictionarySetNumber(data, "RemainingCapacity", remaining) &&
@@ -386,12 +382,9 @@ public:
         setFlag("FullyCharged", s.full);
         setFlag("AppleRawExternalConnected", s.external);
         setNum("InstantAmperage", s.amperageMa);
-        const uint32_t mvNow = (s.voltageMv >= 5000u) ? s.voltageMv :
-                               (s.designMv >= 5000u ? s.designMv : x1e_batt::kNominalVoltageMv);
-        const uint32_t divMv = (s.designMv >= 5000u) ? s.designMv : mvNow;
-        uint32_t rawCurMah = x1e_batt::capacityMah(s.curCap, s.powerUnit, divMv);
-        uint32_t rawFullMah = x1e_batt::capacityMah(s.fullCap, s.powerUnit, divMv);
-        uint32_t rawDesMah = x1e_batt::capacityMah(s.designCap, s.powerUnit, divMv);
+        uint32_t rawCurMah = x1e_batt::capacityMah(s.curCap, s.powerUnit, s.designMv);
+        uint32_t rawFullMah = x1e_batt::capacityMah(s.fullCap, s.powerUnit, s.designMv);
+        uint32_t rawDesMah = x1e_batt::capacityMah(s.designCap, s.powerUnit, s.designMv);
         setFlag("built-in", true);
         if (rawFullMah > 0) {
             setNum("AppleRawCurrentCapacity", rawCurMah);

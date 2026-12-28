@@ -909,3 +909,129 @@ paths = [
 ]
 command = "python3 tools/stage4-native-metal/test_lossless_b38_pitch.py"
 timeout = 60
+
+[[test]]
+id = "battery-publish-policy"
+description = "Battery capacity conversion, AC debounce, and PLD-aware publish digest model (PR #127 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-display/X1EBatteryPolicy.h",
+  "tools/stage1-kc/native-display/test_battery_publish_policy.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_battery_publish_policy.cpp -o {tmp}/test_battery_publish_policy && {tmp}/test_battery_publish_policy"
+timeout = 60
+
+[[test]]
+id = "wifi-scan-throttle"
+description = "Wi-Fi probe/full scan throttle policy model (PR #120 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-wifi/WifiScanThrottle.h",
+  "tools/stage1-kc/native-wifi/WifiScanPolicy.h",
+  "tools/stage1-kc/native-wifi/test_wifi_scan_throttle.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_scan_throttle.cpp -o {tmp}/test_wifi_scan_throttle && {tmp}/test_wifi_scan_throttle"
+timeout = 60
+
+[[test]]
+id = "psci-idle-policy"
+description = "Runtime PSCI CPU_SUSPEND retention policy model (PR #130 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kernel/x1e_psci_idle_policy.h",
+  "tools/stage1-kernel/test_psci_idle_policy.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kernel tools/stage1-kernel/test_psci_idle_policy.cpp -o {tmp}/test_psci_idle_policy && {tmp}/test_psci_idle_policy"
+timeout = 60
+
+[[test]]
+id = "rpmh-stats-parser"
+description = "RPMh/SMEM sleep statistics parser model (PR #130 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kernel/x1e_rpmh_stats_parser.h",
+  "tools/stage1-kernel/test_rpmh_stats_parser.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kernel tools/stage1-kernel/test_rpmh_stats_parser.cpp -o {tmp}/test_rpmh_stats_parser && {tmp}/test_rpmh_stats_parser"
+timeout = 60
+
+[[test]]
+id = "s2idle-psci-policy"
+description = "S2Idle PSCI retention policy model (PR #141 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kernel/x1e_s2idle_psci_policy.h",
+  "tools/stage1-kernel/test_s2idle_psci_policy.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kernel tools/stage1-kernel/test_s2idle_psci_policy.cpp -o {tmp}/test_s2idle_psci_policy && {tmp}/test_s2idle_psci_policy"
+timeout = 60
+
+[[test]]
+id = "lid-transition-policy"
+description = "Lid debounce, sleep-transition open, and wake notification model (PR #108 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-display/X1ELidTransitionPolicy.h",
+  "tools/stage1-kc/native-display/test_lid_transition_policy.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_lid_transition_policy.cpp -o {tmp}/test_lid_transition_policy && {tmp}/test_lid_transition_policy"
+timeout = 60
+
+[[test]]
+id = "usb-route-model"
+description = "USB-C lane ownership and USB3 orientation state model with fake backend (PR #132 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-display/X1EUsbRoute.h",
+  "tools/stage1-kc/native-display/test_usb_route.cpp",
+  "tools/stage1-kc/native-display/X1EPanPort.h",
+  "tools/stage1-kc/native-usb4/X1EUsb4Qmp.h",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display -Itools/stage1-kc/native-usb4 tools/stage1-kc/native-display/test_usb_route.cpp -o {tmp}/test_usb_route && {tmp}/test_usb_route"
+timeout = 60
+
+[[test]]
+id = "audio-periods"
+description = "Audio period ring, SoundWire UID binding, and client close refcount helpers (PR #89 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-audio/X1EAudioPeriods.h",
+  "tools/stage1-kc/native-audio/X1ESoundWireDout.h",
+  "tools/stage1-kc/native-audio/test_audio_periods.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-audio tools/stage1-kc/native-audio/test_audio_periods.cpp -o {tmp}/test_audio_periods && {tmp}/test_audio_periods"
+timeout = 60
+
+[[test]]
+id = "wsa-supply"
+description = "WSA884x battery-cell supply table model (PR #134 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-audio/X1EWsaSupply.h",
+  "tools/stage1-kc/native-audio/test_wsa_supply.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-audio tools/stage1-kc/native-audio/test_wsa_supply.cpp -o {tmp}/test_wsa_supply && {tmp}/test_wsa_supply"
+timeout = 60
+
+[[test]]
+id = "speaker-recovery"
+description = "WSA playback failure retry and health-check state model (PR #134 split)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-audio/X1ESpeakerRecovery.h",
+  "tools/stage1-kc/native-audio/test_speaker_recovery.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-audio tools/stage1-kc/native-audio/test_speaker_recovery.cpp -o {tmp}/test_speaker_recovery && {tmp}/test_speaker_recovery"
+timeout = 60
+
+[[test]]
+id = "vpu33-hfi-host"
+description = "Existing VPU33 HFI Gen2 ring and message codec host tests (baseline registration, PR #100 not merged)"
+platform = "darwin"
+paths = [
+  "tools/stage1-kc/native-video/X1EVpu33Hfi.h",
+  "tools/stage1-kc/native-video/X1EVpu33Hfi.c",
+  "tools/stage1-kc/native-video/test_vpu33_hfi_host.c",
+]
+command = "clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-video tools/stage1-kc/native-video/test_vpu33_hfi_host.c tools/stage1-kc/native-video/X1EVpu33Hfi.c -o {tmp}/test_vpu33_hfi_host && {tmp}/test_vpu33_hfi_host"
+timeout = 60

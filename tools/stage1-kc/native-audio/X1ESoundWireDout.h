@@ -91,4 +91,39 @@ struct SoundWireTrial {
     }
 };
 
+
+// Yoga Slim 7x SoundWire slave binding: match unique_id low nibble (0=Woofer, 1=Tweeter
+// per x1e80100-lenovo-yoga-slim7x.dts) rather than assuming enumeration order dev1=Woofer.
+static constexpr bool soundWireSlaveIsWoofer(uint64_t devId1, uint64_t devId2, uint8_t dev)
+{
+    const bool hasDistinctUid = ((devId1 & 0xFu) != (devId2 & 0xFu));
+    const uint64_t devId = (dev == 1u) ? devId1 : devId2;
+    return hasDistinctUid ? ((devId & 0xFu) == 0u) : (dev == 1u);
+}
+
+static constexpr uint8_t soundWireSlaveDpOffset(bool isWoofer, uint8_t dp)
+{
+    switch (dp) {
+    case 1u: return isWoofer ? 0x01u : 0x02u; // DP1 DAC
+    case 2u: return isWoofer ? 0x03u : 0x04u; // DP2 COMP
+    case 3u: return isWoofer ? 0x05u : 0x15u; // DP3 BOOST
+    default: return 0x00u;                    // DP4 PBR
+    }
+}
+
+// Pure 2/4-channel layout model for WSA_CODEC_DMA_RX_0. Four speaker
+// channels use Linux x1e80100.c order FL, LB, FR, RB = {1, 8, 2, 9};
+// fewer channels use the identity map. Production AudioReach wiring is
+// intentionally not changed until the #105 playback baseline is validated.
+static constexpr uint8_t soundWireChannelMap(uint16_t channels, uint16_t index)
+{
+    if (index >= channels)
+        return 0u;
+    if (channels == 4u) {
+        const uint8_t map4[4] = { 1u, 8u, 2u, 9u };
+        return map4[index];
+    }
+    return static_cast<uint8_t>(index + 1u);
+}
+
 }
