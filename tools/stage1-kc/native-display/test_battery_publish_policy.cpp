@@ -31,6 +31,8 @@ static void testCapacityConversion()
     CHECK(capacityToMah(70000u, 0u, 4999u) == 9067u);
     CHECK(capacityToMah(70000u, 0u, 25001u) == 9067u);
     CHECK(capacityToMah(6500u, 1u, 15440u) == 6500u);
+    CHECK(capacityToMah(6500u, 2u, 15440u) == 6500u); // unknown unit passes through like powerUnit==1
+    CHECK(capacityToMah(UINT32_MAX, 0u, 5000u) == 858993459u);
     CHECK(capacityToMah(0u, 0u, 7720u) == 0u);
 
     // The API only accepts a design voltage, never live pack voltage (which
@@ -91,6 +93,7 @@ static PublishDigest baseDigest()
     d.curCap = 50790;
     d.fullCap = 51030;
     d.designCap = 70000;
+    d.effectiveNominalMv = 7720;
     d.cycleCount = 52;
     d.tempCentiC = 2940;
     d.tteMin = kUnknownMinutes;
@@ -142,6 +145,17 @@ static void testPublishDigest()
     pldPower.systemPowerInMw = 31000;
     pldPower.systemLoadMw = 31000;
     CHECK(shouldPublishUpdate(true, a, pldPower));
+
+    // Changing only the input-power field must publish when PLD is valid.
+    PublishDigest pldInputOnly = a;
+    pldInputOnly.pldUsbInMw = 30000;
+    CHECK(shouldPublishUpdate(true, a, pldInputOnly));
+
+    // BAT_INFO design voltage changing from invalid/fixed nominal to a valid
+    // design voltage changes derived mAh even when raw capacities stay fixed.
+    PublishDigest designVoltage = a;
+    designVoltage.effectiveNominalMv = 15440u;
+    CHECK(shouldPublishUpdate(true, a, designVoltage));
 
     PublishDigest load = a;
     load.systemLoadMw = 29990;

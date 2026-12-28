@@ -231,6 +231,29 @@ test_circuit_breaker_and_osi_denied(void)
 }
 
 static void
+test_external_display_and_osi_ownership_gates(void)
+{
+	auto in = make_base_in();
+	in.mode = X1E_IDLE_MODE_OSI_DOMAIN;
+	in.osi_active = true;
+	in.cluster_all_idle = true;
+	in.domain_all_idle = true;
+
+	/* 0047: external display active wins over every retention mode. */
+	auto d = x1e_psci_decide_gated(&in, true, true);
+	assert(d.action == X1E_IDLE_ACT_WFI && d.power_state == 0U);
+
+	/* Without OSI ownership, domain/cluster are unavailable but core retention is safe. */
+	d = x1e_psci_decide_gated(&in, false, false);
+	assert(d.action == X1E_IDLE_ACT_CORE && d.power_state == X1E_PSCI_DEFAULT_CORE_PARAM);
+
+	/* With ownership, the ordered tiers still work. */
+	d = x1e_psci_decide_gated(&in, false, true);
+	assert(d.action == X1E_IDLE_ACT_DOMAIN && d.power_state == X1E_PSCI_DEFAULT_DOMAIN_PARAM);
+	assert(x1e_psci_decide_gated(nullptr, false, true).action == X1E_IDLE_ACT_WFI);
+}
+
+static void
 test_version_validation(void)
 {
 	assert(x1e_psci_version_supports_idle(0x00010001, 0x3));
@@ -249,6 +272,7 @@ main(void)
 	test_osi_cluster_and_domain_modes();
 	test_circuit_breaker_and_osi_denied();
 	test_version_validation();
+	test_external_display_and_osi_ownership_gates();
 	printf("test_psci_idle_policy: all assertions passed\n");
 	return 0;
 }

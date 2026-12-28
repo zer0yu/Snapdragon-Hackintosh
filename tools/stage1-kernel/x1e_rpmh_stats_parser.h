@@ -105,6 +105,12 @@ x1e_rpmh_ticks_to_ms(uint64_t ticks)
 	return ticks / X1E_RPMH_XO_KHZ;
 }
 
+static inline uint32_t
+x1e_rpmh_align_up(uint32_t value, uint32_t align)
+{
+	return (value + align - 1U) & ~(align - 1U);
+}
+
 static inline void
 x1e_rpmh_fill_record(x1e_sleep_stat_rec_t *dst, const uint32_t *words, size_t word_idx)
 {
@@ -169,7 +175,8 @@ typedef uint32_t (*x1e_smem_rd32_fn)(const void *ctx, uint32_t offset);
 
 static inline bool
 x1e_smem_find_partition(x1e_smem_rd32_fn rd32, const void *ctx, uint32_t smem_size,
-    uint16_t host_a, uint16_t host_b, uint32_t *part_off, uint32_t *part_sz)
+    uint16_t host_a, uint16_t host_b, uint32_t *part_off, uint32_t *part_sz,
+    uint32_t *part_cacheline)
 {
 	if (!rd32 || smem_size < 0x2000U || !part_off || !part_sz) {
 		return false;
@@ -188,10 +195,14 @@ x1e_smem_find_partition(x1e_smem_rd32_fn rd32, const void *ctx, uint32_t smem_si
 		uint32_t off = rd32(ctx, e);
 		uint32_t sz = rd32(ctx, e + 4U);
 		uint32_t hosts = rd32(ctx, e + 12U);
+		uint32_t cl = rd32(ctx, e + 16U);
 		uint16_t h0 = (uint16_t)(hosts & 0xFFFFU);
 		uint16_t h1 = (uint16_t)((hosts >> 16) & 0xFFFFU);
-		if (off == 0U || sz < 64U || (off & 3U) != 0U || (sz & 3U) != 0U) {
+		if (off == 0U || sz < 64U || (off & 7U) != 0U || (sz & 3U) != 0U) {
 			continue;
+		}
+		if (cl != 0U && (cl & (cl - 1U)) != 0U) {
+			return false;
 		}
 		if (off > toc || sz > toc - off) {
 			continue;
@@ -204,6 +215,9 @@ x1e_smem_find_partition(x1e_smem_rd32_fn rd32, const void *ctx, uint32_t smem_si
 		}
 		*part_off = off;
 		*part_sz = sz;
+		if (part_cacheline) {
+			*part_cacheline = (cl != 0U) ? cl : 8U;
+		}
 		return true;
 	}
 	return false;
@@ -215,7 +229,7 @@ x1e_smem_find_partition(x1e_smem_rd32_fn rd32, const void *ctx, uint32_t smem_si
  */
 static inline bool
 x1e_smem_find_item_in_part(x1e_smem_rd32_fn rd32, const void *ctx,
-    uint32_t part_off, uint32_t part_sz, uint16_t target_item,
+    uint32_t part_off, uint32_t part_sz, uint32_t cacheline, uint16_t target_item,
     uint32_t *data_off, uint32_t *data_sz)
 {
 	if (!rd32 || part_sz < 64U || !data_off || !data_sz) {
@@ -237,19 +251,21 @@ x1e_smem_find_item_in_part(x1e_smem_rd32_fn rd32, const void *ctx,
 		uint32_t sz = rd32(ctx, part_off + cur + 4U);
 		uint32_t w2 = rd32(ctx, part_off + cur + 8U);
 		uint16_t pad_data = (uint16_t)(w2 & 0xFFFFU);
-		if (sz > free_uncached - (cur + 16U) || pad_data > sz) {
+		uint16_t pad_hdr = (uint16_t)((w2 >> 16) & 0xFFFFU);
+		uint64_t step = 16ULL + pad_hdr + sz;
+		if (step > free_uncached - cur || pad_data > sz) {
+			break;
+		}
+		uint32_t payload = cur + 16U + pad_hdr;
+		if (payload > free_uncached) {
 			break;
 		}
 		if (item == target_item) {
-			*data_off = part_off + cur + 16U;
+			*data_off = part_off + payload;
 			*data_sz = sz - (uint32_t)pad_data;
 			return true;
 		}
-		uint32_t step = 16U + sz;
-		if (step == 0U || step > free_uncached - cur) {
-			break;
-		}
-		cur += step;
+		cur += (uint32_t)step;
 	}
 
 	/* 2. Cached items: header grows downward from part_off + part_sz. */
@@ -257,32 +273,38 @@ x1e_smem_find_item_in_part(x1e_smem_rd32_fn rd32, const void *ctx,
 	if (free_cached < 32U || free_cached > part_sz) {
 		return false;
 	}
-	uint32_t end = part_sz;
-	for (unsigned int guard = 0; guard < 512U && end >= free_cached + 16U; guard++) {
-		uint32_t hdr = end - 16U;
-		uint32_t w0 = rd32(ctx, part_off + hdr);
+	uint32_t cl = (cacheline >= 16U) ? cacheline : 8U;
+	uint32_t hdr_size = x1e_rpmh_align_up(16U, cl);
+	if (hdr_size > part_sz) {
+		return false;
+	}
+	uint32_t hdr_off = part_sz - hdr_size;
+	for (unsigned int guard = 0;
+	     guard < 512U && hdr_off > free_cached && (hdr_off & 3U) == 0U; guard++) {
+		uint32_t w0 = rd32(ctx, part_off + hdr_off);
 		uint16_t canary = (uint16_t)(w0 & 0xFFFFU);
 		uint16_t item = (uint16_t)((w0 >> 16) & 0xFFFFU);
-		if (canary != X1E_SMEM_ITEM_CANARY) {
-			break;
-		}
-		uint32_t sz = rd32(ctx, part_off + hdr + 4U);
-		uint32_t w2 = rd32(ctx, part_off + hdr + 8U);
+		uint32_t sz = rd32(ctx, part_off + hdr_off + 4U);
+		uint32_t w2 = rd32(ctx, part_off + hdr_off + 8U);
 		uint16_t pad_data = (uint16_t)(w2 & 0xFFFFU);
-		uint16_t pad_hdr = (uint16_t)((w2 >> 16) & 0xFFFFU);
-		if (sz > hdr - free_cached || pad_hdr > hdr || pad_data > sz) {
+		if (canary != X1E_SMEM_ITEM_CANARY || sz > hdr_off ||
+		    hdr_off - sz < 32U || pad_data > sz) {
 			break;
 		}
-		uint32_t payload = hdr - sz;
+		uint32_t payload = hdr_off - sz;
 		if (item == target_item) {
-			*data_off = part_off + payload;
+			uint32_t abs = part_off + payload;
+			if ((abs & 3U) != 0U) {
+				return false;
+			}
+			*data_off = abs;
 			*data_sz = sz - (uint32_t)pad_data;
 			return true;
 		}
-		if (payload <= free_cached) {
+		if ((uint64_t)sz + hdr_size > hdr_off) {
 			break;
 		}
-		end = payload;
+		hdr_off -= sz + hdr_size;
 	}
 	return false;
 }
@@ -294,16 +316,16 @@ x1e_smem_read_subsys_stat(x1e_smem_rd32_fn rd32, const void *ctx, uint32_t smem_
 	if (!rd32 || !out) {
 		return false;
 	}
-	uint32_t p_off = 0U, p_sz = 0U, d_off = 0U, d_sz = 0U;
+	uint32_t p_off = 0U, p_sz = 0U, p_cl = 8U, d_off = 0U, d_sz = 0U;
 	bool found = false;
 	if (remote_host != X1E_SMEM_HOST_GLOBAL) {
-		if (x1e_smem_find_partition(rd32, ctx, smem_size, X1E_SMEM_HOST_APPS, remote_host, &p_off, &p_sz)) {
-			found = x1e_smem_find_item_in_part(rd32, ctx, p_off, p_sz, item_id, &d_off, &d_sz);
+		if (x1e_smem_find_partition(rd32, ctx, smem_size, X1E_SMEM_HOST_APPS, remote_host, &p_off, &p_sz, &p_cl)) {
+			found = x1e_smem_find_item_in_part(rd32, ctx, p_off, p_sz, p_cl, item_id, &d_off, &d_sz);
 		}
 	}
 	if (!found) {
-		if (x1e_smem_find_partition(rd32, ctx, smem_size, X1E_SMEM_HOST_GLOBAL, X1E_SMEM_HOST_GLOBAL, &p_off, &p_sz)) {
-			found = x1e_smem_find_item_in_part(rd32, ctx, p_off, p_sz, item_id, &d_off, &d_sz);
+		if (x1e_smem_find_partition(rd32, ctx, smem_size, X1E_SMEM_HOST_GLOBAL, X1E_SMEM_HOST_GLOBAL, &p_off, &p_sz, &p_cl)) {
+			found = x1e_smem_find_item_in_part(rd32, ctx, p_off, p_sz, p_cl, item_id, &d_off, &d_sz);
 		}
 	}
 	if (!found || d_sz < 32U || (d_off & 3U) != 0U || d_off > smem_size - 32U) {

@@ -916,6 +916,8 @@ description = "Battery capacity conversion, AC debounce, and PLD-aware publish d
 platform = "darwin"
 paths = [
   "tools/stage1-kc/native-display/X1EBatteryPolicy.h",
+  "tools/stage1-kc/native-display/X1EBattery.h",
+  "tools/stage1-kc/native-display/X1EGopDisplay.cpp",
   "tools/stage1-kc/native-display/test_battery_publish_policy.cpp",
 ]
 command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_battery_publish_policy.cpp -o {tmp}/test_battery_publish_policy && {tmp}/test_battery_publish_policy"

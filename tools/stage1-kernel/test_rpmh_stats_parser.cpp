@@ -143,6 +143,66 @@ test_rpmh_truncated_duplicate_and_wrap(void)
 }
 
 static void
+test_smem_cached_uncached_layout_and_counter_wrap(void)
+{
+	const uint32_t sz = 0x10000U;
+	std::vector<uint8_t> smem(sz, 0);
+	const uint32_t toc = sz - 0x1000U;
+	put_u32(smem, toc + 0U, X1E_SMEM_TOC_MAGIC);
+	put_u32(smem, toc + 4U, 1U);
+	put_u32(smem, toc + 8U, 1U);
+	const uint32_t e = toc + 32U;
+	const uint32_t p = 0x1000U;
+	const uint32_t psz = 0x4000U;
+	put_u32(smem, e + 0U, p);
+	put_u32(smem, e + 4U, psz);
+	put_u32(smem, e + 12U, (uint32_t)X1E_SMEM_HOST_GLOBAL | ((uint32_t)X1E_SMEM_HOST_GLOBAL << 16));
+	put_u32(smem, e + 16U, 64U); /* cacheline */
+	put_u32(smem, p + 0U, X1E_SMEM_PRT_MAGIC);
+	put_u32(smem, p + 4U, (uint32_t)X1E_SMEM_HOST_GLOBAL | ((uint32_t)X1E_SMEM_HOST_GLOBAL << 16));
+	put_u32(smem, p + 8U, psz);
+	put_u32(smem, p + 12U, 32U + 16U + 8U + 36U); /* free_uncached */
+	put_u32(smem, p + 16U, 0x3f00U);              /* free_cached */
+	/* Uncached item 606: pad_hdr=8 shifts payload; pad_data=4 trims tail. */
+	put_u32(smem, p + 32U + 0U, (uint32_t)X1E_SMEM_ITEM_CANARY | (606U << 16));
+	put_u32(smem, p + 32U + 4U, 36U);
+	put_u32(smem, p + 32U + 8U, 4U | (8U << 16));
+	const uint32_t upay = p + 32U + 16U + 8U;
+	put_u32(smem, upay + 4U, 1234U);
+	put_u64(smem, upay + 24U, 19200ULL * 5000ULL);
+	/* Cached item 607 with 64-byte cacheline header at p + psz - 64. */
+	const uint32_t chdr = p + psz - 64U;
+	const uint32_t cpay = chdr - 36U;
+	put_u32(smem, chdr + 0U, (uint32_t)X1E_SMEM_ITEM_CANARY | (607U << 16));
+	put_u32(smem, chdr + 4U, 36U);
+	put_u32(smem, chdr + 8U, 4U);
+	put_u32(smem, cpay + 4U, 4321U);
+	put_u64(smem, cpay + 24U, 19200ULL * 6000ULL);
+
+	x1e_subsys_sleep_stats_t sub{};
+	x1e_smem_parse_subsys_stats(vec_rd32, &smem, sz, &sub);
+	assert(sub.adsp.found && sub.adsp.count == 1234U && sub.adsp.accumulated_ms == 5000ULL);
+	assert(sub.cdsp.found && sub.cdsp.count == 4321U && sub.cdsp.accumulated_ms == 6000ULL);
+
+	/* Two snapshots crossing a 32-bit count wrap preserve 64-bit time delta. */
+	std::vector<uint32_t> words(X1E_RPMH_STATS_WORDS, 0U);
+	words[8] = X1E_STAT_CXSD_LE;
+	words[9] = 0xFFFFFFFEU;
+	words[14] = (uint32_t)(19200ULL * 1000ULL);
+	words[15] = 0U;
+	x1e_rpmh_sleep_stats_t s1{}, s2{};
+	x1e_rpmh_parse_sram_words(words.data(), words.size(), &s1);
+	words[9] = 5U;
+	words[14] = (uint32_t)(19200ULL * 3000ULL);
+	x1e_rpmh_parse_sram_words(words.data(), words.size(), &s2);
+	assert(s1.cxsd.found && s2.cxsd.found);
+	assert(s1.cxsd.count == 0xFFFFFFFEU && s2.cxsd.count == 5U);
+	const uint64_t countDelta = ((uint64_t)s2.cxsd.count + (1ULL << 32)) - s1.cxsd.count;
+	assert(countDelta == 7ULL);
+	assert(s2.cxsd.accumulated_ms - s1.cxsd.accumulated_ms == 2000ULL);
+}
+
+static void
 test_smem_subsys_stats_parser(void)
 {
 	const uint32_t sz = 0x10000U;
@@ -207,6 +267,7 @@ main(void)
 {
 	test_rpmh_sram_be_and_le_tags();
 	test_rpmh_truncated_duplicate_and_wrap();
+	test_smem_cached_uncached_layout_and_counter_wrap();
 	test_smem_subsys_stats_parser();
 	printf("test_rpmh_stats_parser: all assertions passed\n");
 	return 0;

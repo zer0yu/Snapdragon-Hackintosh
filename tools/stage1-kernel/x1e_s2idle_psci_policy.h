@@ -137,6 +137,26 @@ x1e_s2idle_decide_wait(const x1e_s2idle_wait_in_t *in)
 	return out;
 }
 
+/*
+ * Upper-layer composition guard: an active external display forces WFI; if
+ * OSI ownership is not established, the domain path is downgraded while core
+ * retention remains available.
+ */
+static inline x1e_s2idle_wait_out_t
+x1e_s2idle_decide_wait_gated(const x1e_s2idle_wait_in_t *in,
+    bool external_display_active, bool osi_owned)
+{
+	x1e_s2idle_wait_out_t wfi = { X1E_S2IDLE_WAIT_WFI, 0U };
+	if (!in || external_display_active) {
+		return wfi;
+	}
+	x1e_s2idle_wait_in_t copy = *in;
+	if (!osi_owned) {
+		copy.domain_downgraded = true;
+	}
+	return x1e_s2idle_decide_wait(&copy);
+}
+
 static inline x1e_s2idle_rc_class_t
 x1e_s2idle_classify_rc(x1e_s2idle_wait_action_t action, int32_t rc)
 {

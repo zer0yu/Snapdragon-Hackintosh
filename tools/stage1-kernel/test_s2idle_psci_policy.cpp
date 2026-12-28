@@ -94,6 +94,22 @@ int main(void)
     out = x1e_s2idle_decide_wait(&in);
     assert(out.action == X1E_S2IDLE_WAIT_WFI);
 
+    // Upper-layer 0047/OSI gates: external display forces WFI and missing
+    // ownership disables domain but not core retention.
+    in = {};
+    in.mode = X1E_S2IDLE_PSCI_DOMAIN;
+    in.psci_ready = true;
+    in.is_boot_cpu = true;
+    in.core_param = X1E_S2IDLE_PARAM_CORE_RET;
+    in.domain_param = X1E_S2IDLE_PARAM_DOMAIN_RET;
+    out = x1e_s2idle_decide_wait_gated(&in, true, true);
+    assert(out.action == X1E_S2IDLE_WAIT_WFI);
+    out = x1e_s2idle_decide_wait_gated(&in, false, false);
+    assert(out.action == X1E_S2IDLE_WAIT_CORE && out.param == X1E_S2IDLE_PARAM_CORE_RET);
+    out = x1e_s2idle_decide_wait_gated(&in, false, true);
+    assert(out.action == X1E_S2IDLE_WAIT_DOMAIN && out.param == X1E_S2IDLE_PARAM_DOMAIN_RET);
+    assert(x1e_s2idle_decide_wait_gated(nullptr, false, true).action == X1E_S2IDLE_WAIT_WFI);
+
     // Return-code classification & circuit breaker
     assert(x1e_s2idle_classify_rc(X1E_S2IDLE_WAIT_DOMAIN, 0) == X1E_S2IDLE_RC_OK);
     assert(x1e_s2idle_classify_rc(X1E_S2IDLE_WAIT_DOMAIN, X1E_S2IDLE_PSCI_RET_DENIED) == X1E_S2IDLE_RC_OSI_DENIED);

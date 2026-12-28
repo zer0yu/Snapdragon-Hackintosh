@@ -229,6 +229,26 @@ x1e_psci_decide(const x1e_psci_decision_in_t *in)
 	return out;
 }
 
+/*
+ * Upper-layer composition guard for the deep-sleep 0047 contract: an active
+ * external display forces WFI, and a mode that has not obtained OSI ownership
+ * must not take an OSI cluster/domain path (core retention may still run).
+ */
+static inline x1e_psci_decision_t
+x1e_psci_decide_gated(const x1e_psci_decision_in_t *in,
+    bool external_display_active, bool osi_owned)
+{
+	x1e_psci_decision_t wfi = { X1E_IDLE_ACT_WFI, 0U };
+	if (!in || external_display_active) {
+		return wfi;
+	}
+	x1e_psci_decision_in_t copy = *in;
+	if (!osi_owned) {
+		copy.osi_active = false;
+	}
+	return x1e_psci_decide(&copy);
+}
+
 static inline x1e_psci_result_class_t
 x1e_psci_classify_result(bool is_coordinated, int32_t rc,
     uint32_t *consec_errs, bool *circuit_tripped)

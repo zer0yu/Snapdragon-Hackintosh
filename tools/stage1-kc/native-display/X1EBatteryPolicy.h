@@ -159,6 +159,7 @@ struct PublishDigest {
     uint32_t curCap = 0;
     uint32_t fullCap = 0;
     uint32_t designCap = 0;
+    uint32_t effectiveNominalMv = kNominalVoltageMv;
     uint32_t cycleCount = 0;
     uint32_t tempCentiC = 0;
     uint32_t tteMin = kUnknownMinutes;
@@ -198,6 +199,7 @@ static inline bool shouldPublishUpdate(bool hasPrev, const PublishDigest &prev,
         prev.percent != cur.percent ||
         prev.fullCap != cur.fullCap ||
         prev.designCap != cur.designCap ||
+        prev.effectiveNominalMv != cur.effectiveNominalMv ||
         prev.cycleCount != cur.cycleCount ||
         prev.tteMin != cur.tteMin ||
         prev.ttfMin != cur.ttfMin ||

@@ -19,11 +19,18 @@ struct SpeakerRecovery {
     uint64_t retryAt = 0;
     uint64_t checkAt = 0;
     uint64_t startedAt = 0;
+    bool active = false;
 
-    void idle() { tries = badRun = 0; }
+    void idle()
+    {
+        active = false;
+        tries = badRun = 0;
+        retryAt = checkAt = startedAt = 0;
+    }
 
     void failed(uint64_t now)
     {
+        active = false;
         if (tries <= kTries)
             ++tries;
         badRun = 0;
@@ -34,6 +41,7 @@ struct SpeakerRecovery {
 
     void started(uint64_t now)
     {
+        active = true;
         startedAt = now;
         checkAt = now + kCheckMs;
         badRun = 0;
@@ -41,7 +49,7 @@ struct SpeakerRecovery {
 
     bool checkDue(uint64_t now)
     {
-        if (now < checkAt)
+        if (!active || now < checkAt)
             return false;
         checkAt = now + kCheckMs;
         return true;
@@ -50,6 +58,8 @@ struct SpeakerRecovery {
     // Returns true when playback must be restarted.
     bool checked(uint64_t now, bool bad)
     {
+        if (!active)
+            return false;
         badRun = bad ? badRun + 1u : 0u;
         if (bad)
             checkAt = now + kConfirmMs;

@@ -58,6 +58,15 @@ int main()
     assert(idle.retryDue(200));
     idle.idle();
     assert(idle.tries == 0 && !idle.retryDue(1000000));
+    assert(!idle.checkDue(1000000));
+    assert(!idle.checked(1000000, true));
+    // Health checks armed while playing must also be disabled by idle().
+    SpeakerRecovery stopped;
+    stopped.started(0);
+    assert(stopped.checkDue(2000));
+    stopped.idle();
+    assert(!stopped.checkDue(10000));
+    assert(!stopped.checked(10000, true));
 
     // Check due is edge-triggered and advances by the 2 s period.
     SpeakerRecovery cadence;

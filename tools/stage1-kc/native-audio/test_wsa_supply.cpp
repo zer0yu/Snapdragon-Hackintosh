@@ -16,6 +16,9 @@ int main()
         for (uint8_t s = 1; s <= 3 && i; ++s) assert(wsaClshVth(s, i) >= wsaClshVth(s, i - 1));
     }
     assert(wsaClshVth(kWsaSupply2S, 0) == 0x79 && wsaClshVth(kWsaSupply3S, 0) == 0xA0);
+    // Independent mid/end table expectations (not computed via the helper being tested).
+    assert(wsaClshVth(kWsaSupply2S, 7) == 170u && wsaClshVth(kWsaSupply3S, 7) == 190u);
+    assert(wsaClshVth(kWsaSupply1S, 14) == 236u && wsaClshVth(kWsaSupply2S, 14) == 236u);
 
     for (unsigned s = 0; s < 256; ++s) {
         const uint8_t got = wsaSupply((uint8_t)s, 0);

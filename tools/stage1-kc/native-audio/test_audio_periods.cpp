@@ -103,12 +103,22 @@ static void checkClientCloseRefcount()
     assert(clients == 0u);
     assert(want == 0u);
 
-    // Extra spurious close on a fresh flag when clients==0 must not underflow clients
+    // A fresh close when clients is already zero is not a 1->0 transition:
+    // it must not claim ownership of clearing halWant.
     volatile uint32_t closedC = 0u;
-    want = 1u;
-    assert(AudioClientRefcount::releaseClient(closedC, clients, want));
-    assert(clients == 0u);
-    assert(want == 0u);
+    volatile uint32_t zeroClients = 0u;
+    volatile uint32_t keepWant = 7u;
+    assert(!AudioClientRefcount::releaseClient(closedC, zeroClients, keepWant));
+    assert(zeroClients == 0u && keepWant == 7u);
+
+    // Interleaved close of distinct clients: only the last 1->0 clears want.
+    volatile uint32_t clients3 = 3u, want3 = 5u, x = 0u, y = 0u, z = 0u;
+    assert(!AudioClientRefcount::releaseClient(x, clients3, want3));
+    assert(!AudioClientRefcount::releaseClient(y, clients3, want3));
+    assert(clients3 == 1u && want3 == 5u);
+    assert(AudioClientRefcount::releaseClient(z, clients3, want3));
+    assert(clients3 == 0u && want3 == 0u);
+    assert(!AudioClientRefcount::releaseClient(z, clients3, want3));
 }
 
 static void checkChannelLayout()

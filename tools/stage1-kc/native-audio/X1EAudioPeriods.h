@@ -61,16 +61,16 @@ struct AudioClientRefcount {
         if (__atomic_exchange_n(&closed, 1u, __ATOMIC_ACQ_REL) != 0u)
             return false;
         uint32_t cur = __atomic_load_n(&clients, __ATOMIC_ACQUIRE);
-        uint32_t rem = 0u;
+        bool reachedZero = false;
         while (cur > 0u) {
             const uint32_t next = cur - 1u;
             if (__atomic_compare_exchange_n(&clients, &cur, next,
                                             false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-                rem = next;
+                reachedZero = (next == 0u);
                 break;
             }
         }
-        if (rem == 0u) {
+        if (reachedZero) {
             __atomic_store_n(&want, 0u, __ATOMIC_RELEASE);
             return true;
         }
