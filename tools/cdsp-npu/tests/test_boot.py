@@ -20,7 +20,6 @@ sysctl() {
                 debug.x1e_cdsp_irq=1) irq=1 ;;
                 debug.x1e_cdsp_coherent=1) coherent=1 ;;
                 debug.x1e_vpu_ctrl=2) vpu=1 ;;
-                debug.x1e_vpu_ctrl=101) vpu_idle=1 ;;
             esac ;;
         '-n debug.x1e_vpu_status')
             if [ "$lazy" = 1 ]; then
@@ -76,7 +75,7 @@ class BootTest(unittest.TestCase):
         self.invoke(err=1)
         self.invoke(stop=62)
 
-    def test_lazy_vpu_boot_requests_init_and_collapses_idle(self):
+    def test_lazy_vpu_boot_requests_init_without_touching_idle_policy(self):
         writes = self.invoke(success=True, lazy=1)
         self.assertEqual(writes, [
             'write debug.x1e_vpu_ctrl=2 at 60',
@@ -84,7 +83,6 @@ class BootTest(unittest.TestCase):
             'write debug.x1e_cdsp_pas=2 at 63',
             'write debug.x1e_cdsp_irq=1 at 63',
             'write debug.x1e_cdsp_coherent=1 at 63',
-            'write debug.x1e_vpu_ctrl=101 at 63',
         ])
 
     def test_transport_and_npud(self):

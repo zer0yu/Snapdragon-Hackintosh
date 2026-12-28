@@ -57,10 +57,9 @@ read_knob cdsp_coherent >/dev/null || fail "missing CDSP coherency support"
 # The VPU and CDSP both initialize the applications SMMU during startup.
 # WindowServer can appear long before the first VPU initialization completes.
 # VPU33 itself is initialized lazily on the first encode/decode session, so a
-# cold boot without video use would otherwise wait forever for st=20.  Request
-# the kernel's documented boot+SYS_INIT bring-up once when needed, and let the
-# initialized VPU idle-collapse after CDSP has claimed its own SMMU context.
-vpu_booted=0
+# cold boot without video use would otherwise wait forever for st=20. Request
+# the kernel's documented boot+SYS_INIT bring-up once when needed; idle
+# power-down stays governed by the kernel's opt-in idle policy.
 case $(read_knob cdsp_pas) in
     0)
         # Let login settle before taking the VPU SMMU context bank.
@@ -68,7 +67,6 @@ case $(read_knob cdsp_pas) in
         wait_for window_ready 90
         if ! vpu_ready; then
             set_knob vpu_ctrl 2
-            vpu_booted=1
         fi
         wait_for vpu_ready 30
         sleep 3
@@ -84,7 +82,4 @@ wait_for transport_ready 15
 [ "$(read_knob cdsp_irq)" = 1 ] || set_knob cdsp_irq 1
 [ "$(read_knob cdsp_coherent)" = 1 ] || set_knob cdsp_coherent 1
 npud_ready || fail 'CDSP settings did not take effect'
-if [ "$vpu_booted" = 1 ]; then
-    set_knob vpu_ctrl 101
-fi
 echo 'x1e-npu: transport ready'

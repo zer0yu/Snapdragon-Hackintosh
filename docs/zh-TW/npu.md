@@ -326,4 +326,4 @@ sudo bash tools/cdsp-npu/runtime.sh restore
 
 執行 `sudo bash tools/cdsp-npu/manage-boot.sh install`。它將原指令碼備份到 `/private/var/db/x1e-cdsp-boot.previous` 並替換兩個啟動指令碼，保留原 plist 與服務啟用狀態。變更下次啟動生效。復原用 `sudo bash tools/cdsp-npu/manage-boot.sh restore`。實機已驗證安裝、拒絕重複安裝、依摘要復原和再次安裝。
 
-核對 `sysctl debug.x1e_vpu_status debug.x1e_cdsp_stats` 和 `/usr/local/bin/x1e-ane-stat`。啟動指令碼先等 60 秒，再等 WindowServer 和 VPU（`st=20 err=0`、`sysErr=0`）至多 90 秒，3 秒後複查。僅從 PAS 0 發起一次初始化。`npud` 等到韌體模式 1、`stage=11 glinkUp=1`、`rootPdStage=5`、IRQ 和一致性均啟用後才啟動。若 VPU 未初始化或檢查逾時，NPU 會保持無法使用。檢查服務記錄並復原，避免重複觸發 PAS。
+核對 `sysctl debug.x1e_vpu_status debug.x1e_cdsp_stats` 和 `/usr/local/bin/x1e-ane-stat`。啟動指令碼先等 60 秒，再等 WindowServer 至多 90 秒；若 VPU 仍處於惰性未初始化狀態，則寫入一次 `debug.x1e_vpu_ctrl=2` 請求 boot+SYS_INIT，並確認 `st=20 err=0`、`sysErr=0` 後啟動 CDSP。腳本不改變核心 opt-in 的 `x1e-vpu-idle-ms` 策略。僅從 PAS 0 發起一次初始化。`npud` 等到韌體模式 1、`stage=11 glinkUp=1`、`rootPdStage=5`、IRQ 和一致性均啟用後才啟動。若 VPU 拉起或檢查逾時，NPU 會保持無法使用。檢查服務記錄並復原，避免重複觸發 PAS。

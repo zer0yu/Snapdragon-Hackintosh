@@ -99,7 +99,7 @@ GPU 使用者空間是 Metal 外掛 `NativeAdrenoMetalV2.bundle`，基於 UniXNU
 - **XNU ABI（LOG-03/04）：** 修補 `0051`–`0055` 增加 `host_statistics64` 新計數容忍、work_interval 實例 ABI ops 6/7/8、執行緒群組生命週期、CREATE2 權限選擇與 work_interval MAC 策略還原；`tools/stage1-kernel/test_xnu_work_interval.py` 在乾淨 XNU 樹驗證真實修補標頭、分發模型與整組 series 套用。
 - **GPU/輸入/使用者空間（LOG-01/02/06/09）：** host 測試涵蓋 BO 生命週期不變量、預設空清單且具所有權紀錄的 disabled-jobs 框架、AirPlay/ScreenSharing 預設值安裝器、僅匹配觸控螢幕（Vendor 10182/Product 291）的 codeless `X1EHIDEventDriver` personality。
 - **Wi-Fi/電池睡眠（LOG-05/07）：** Wi-Fi worker 非同步執行 `kOff`（4 s IOPM 延遲應答期限、3 s 準備預算；先排空射頻關閉再可選進入 MHI M3；M3 失敗降級為 mode-1 關射頻+停放，射頻排空未完成則恢復 radio-on/no-park，均不取消系統睡眠）、M3 恢復狀態模型、掃描 IE 完整 TLV 邊界/截斷、`X1EBatterySleepGuard.h` AC 狀態保護以及 `X1EGopDisplay.cpp` 限速 PMIC/GLINK 喚醒診斷；主動 PD 屬性寫入在韌體 ABI 確認前保持停用。
-- **ANE（LOG-08）：** 編譯/儲存前有界內容指紋負快取、依後端區分失敗原因、合成 MIL fixture、失敗回滾 Apple ANE 的 fail-safe bootstrap/npud 啟動腳本，以及 `x1e-cdsp-npu-boot.sh` 的 VPU33 按需啟動（視訊閒置時在登入後執行一次 boot+SYS_INIT 初始化，CDSP 取得自己的 SMMU 上下文後讓 VPU 閒置收起；CDSP/NPUD/ANED 啟動不再依賴視訊工作階段）。
+- **ANE（LOG-08）：** 編譯/儲存前有界內容指紋負快取、依後端區分失敗原因、合成 MIL fixture、失敗回滾 Apple ANE 的 fail-safe bootstrap/npud 啟動腳本，以及 `x1e-cdsp-npu-boot.sh` 的 VPU33 按需啟動（視訊閒置時在登入後執行一次 boot+SYS_INIT 初始化；閒置下電仍由核心 opt-in 的 `x1e-vpu-idle-ms` 策略控制；CDSP/NPUD/ANED 啟動不再依賴視訊工作階段）。
 - **驗證邊界：** 以上均為原始碼與主機測試驗證；統一 KC 建置因缺少離線輸入而阻塞，實機安裝、睡眠功耗與壓力驗證尚未執行。
 
 ## 安全設計
