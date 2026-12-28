@@ -620,6 +620,7 @@ static inline std::array<uint32_t, 4> normalize_dims4(const std::vector<uint32_t
 
 struct ParsedMilFunc {
     std::string name;
+    std::string display_name; /* original function name incl. template suffix for diagnostics */
     std::string sig_params;
     std::string func_attrs;
     std::string body;
@@ -965,7 +966,8 @@ static std::vector<ParsedMilFunc> parse_mil_functions(const std::string &clean) 
             while (np < clean.size() && isspace((unsigned char)clean[np])) np++;
             size_t sig_lp = clean.find('(', np);
             if (sig_lp == std::string::npos) break;
-            std::string raw_name = clean.substr(np, sig_lp - np);
+            std::string display_name = trim(clean.substr(np, sig_lp - np));
+            std::string raw_name = display_name;
             size_t lang_lt = raw_name.find('<');
             if (lang_lt != std::string::npos) raw_name = raw_name.substr(0, lang_lt);
             raw_name = trim(raw_name);
@@ -1018,6 +1020,7 @@ static std::vector<ParsedMilFunc> parse_mil_functions(const std::string &clean) 
 
             ParsedMilFunc fn;
             fn.name = raw_name;
+            fn.display_name = display_name;
             fn.sig_params = clean.substr(sig_lp + 1u, sig_rp - sig_lp - 1u);
             fn.func_attrs = std::move(func_attrs);
             fn.body = clean.substr(body_lb + 1u, body_end - body_lb - 1u);
@@ -4005,7 +4008,9 @@ static std::shared_ptr<CompiledModelPlan> compile_mil_from_url_impl(NSURL *url) 
         std::string err;
         if (!compile_mil_func_to_proc(funcs[jb.func_idx], jb.flex_map, plan->base_path,
                                       is_e5_ane_mil, wt_dedup, sp, err)) {
-            plan->fail_reason = err;
+            const std::string &shown = funcs[jb.func_idx].display_name.empty()
+                ? jb.name : funcs[jb.func_idx].display_name;
+            plan->fail_reason = "func " + shown + ": " + err;
             return plan;
         }
         if (multi_proc) {

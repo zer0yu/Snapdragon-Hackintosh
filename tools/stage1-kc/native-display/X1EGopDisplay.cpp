@@ -55,6 +55,7 @@
 #include "X1EYogaEC.h"
 #include "X1EAdspSurvey.h"
 #include "X1EBattery.h"
+#include "X1EBatterySleepGuard.h"
 #include "X1EPld.h"
 #include "X1EAppleSmc.h"
 #include "X1EQrtrProbe.h"
@@ -4529,6 +4530,15 @@ static x1e_batt::BattSnapshot gX1EBattSnap = {
     .appliedResume = 95u,
 };
 static x1e_batt_policy::TimeState gX1EBattTime;
+static x1e_batt::SleepGuard gX1EBattGuard;
+static uint32_t gX1EBattGuardLogs = 0u;
+static uint32_t gX1EBattInvLogs = 0u;
+static uint32_t gX1EBattInvTelemetryLogs = 0u;
+static uint32_t gX1EBattWakeLogs = 0u;
+static uint32_t gX1EBattPubLogs = 0u;
+static bool gX1EPubHave = false;
+static bool gX1EPubExt = false;
+static bool gX1EPubChg = false;
 static x1e_batt::TypecPanSnap *gX1ETypecPan = nullptr;
 static int32_t gX1ETypecPanEnable = 0;
 static bool gX1EUcsiDeferred = false;
@@ -4678,6 +4688,14 @@ static void x1ePldPollLocked()
 
 static void x1eBattInvalidateSamplesLocked()
 {
+    if (gX1EBattInvLogs < 16u || (gX1EBattInvLogs & 63u) == 0u) {
+        IOLog("[x1e-batt] invalidate samples valid=%d/%d ext=%d chg=%d pct=%d src=%u pmic=%d pld=%d sleep=%d n=%u\n",
+              gX1EBattSnap.infoValid ? 1 : 0, gX1EBattSnap.statusValid ? 1 : 0,
+              gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
+              gX1EBattSnap.percent, gX1EBattSnap.chgSource, gX1EPmicUp ? 1 : 0,
+              gX1EBattSnap.pldValid ? 1 : 0, gX1EBattGuard.sleeping ? 1 : 0, gX1EBattInvLogs);
+    }
+    gX1EBattInvLogs++;
     gX1EBattSnap.amperageMa = 0;
     gX1EBattSnap.times = {};
     gX1EBattTime = {};
@@ -4694,6 +4712,13 @@ static void x1eBattInvalidateSamplesLocked()
 
 static void x1eBattInvalidateTelemetryLocked()
 {
+    if (gX1EBattInvTelemetryLogs < 8u || (gX1EBattInvTelemetryLogs & 63u) == 0u) {
+        IOLog("[x1e-batt] invalidate telemetry valid=%d/%d ext=%d chg=%d pmic=%d sleep=%d n=%u\n",
+              gX1EBattSnap.infoValid ? 1 : 0, gX1EBattSnap.statusValid ? 1 : 0,
+              gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
+              gX1EPmicUp ? 1 : 0, gX1EBattGuard.sleeping ? 1 : 0, gX1EBattInvTelemetryLogs);
+    }
+    gX1EBattInvTelemetryLogs++;
     if (gX1EBattSnap.desiredStop < 55u || gX1EBattSnap.desiredStop > 100u) {
         gX1EBattSnap.desiredStop = 100u;
         gX1EBattSnap.desiredResume = 95u;
@@ -4839,6 +4864,17 @@ static void x1eBattPublishServicesLocked()
     if (!gX1EBattSnap.infoValid || !gX1EBattSnap.statusValid || !gX1EDisplay)
         return;
     auto &s = gX1EBattSnap;
+    const bool pubEndpointChanged = !gX1EPubHave || gX1EPubExt != s.external || gX1EPubChg != s.charging;
+    if (pubEndpointChanged && (gX1EBattPubLogs < 12u || (gX1EBattPubLogs & 63u) == 0u)) {
+        IOLog("[x1e-batt] publish ext=%d->%d chg=%d->%d pct=%d src=%u pld=%d guard=%d holds=%u n=%u\n",
+              gX1EPubExt ? 1 : 0, s.external ? 1 : 0, gX1EPubChg ? 1 : 0, s.charging ? 1 : 0,
+              s.percent, s.chgSource, s.pldValid ? 1 : 0, gX1EBattGuard.sleeping ? 1 : 0,
+              gX1EBattGuard.holds, gX1EBattPubLogs);
+    }
+    if (pubEndpointChanged) gX1EBattPubLogs++;
+    gX1EPubHave = true;
+    gX1EPubExt = s.external;
+    gX1EPubChg = s.charging;
     s.times = x1e_batt_policy::computeEstimate(
         {s.external, s.charging, s.full, s.curCap, s.fullCap, s.powerUnit, s.voltageMv}, gX1EBattTime);
 
@@ -5124,13 +5160,27 @@ static void x1ePmicRecvCb(void *, QcomGlinkChannel *, const uint8_t *data, uint3
             if (pct > 100) pct = 100;
             if (pct < 0) pct = 0;
         }
+        const bool rawFull = ext && !chg && !disch && (pct >= 98);
+        const bool rawLimitHeld = ext && pct >= static_cast<int>(gX1EBattSnap.appliedStop) && !chg && !disch;
+        bool guardedExt = ext, guardedChg = chg, guardedFull = rawFull, guardedLimit = rawLimitHeld;
+        const bool guardHeld = gX1EBattGuard.filterStatus(
+            ext, chg, rawFull, rawLimitHeld,
+            guardedExt, guardedChg, guardedFull, guardedLimit);
+        if (guardHeld && gX1EBattGuardLogs < 8u) {
+            gX1EBattGuardLogs++;
+            IOLog("[x1e-batt] sleep guard held AC state (raw ext=%d chg=%d src=%u, kept ext=%d chg=%d holds=%u)\n",
+                  ext ? 1 : 0, chg ? 1 : 0, st.charging_source,
+                  guardedExt ? 1 : 0, guardedChg ? 1 : 0, gX1EBattGuard.holds);
+        }
+        ext = guardedExt;
+        chg = guardedChg;
         const bool changedSource = gX1EBattSnap.external != ext || gX1EBattSnap.charging != chg ||
                                    sourceChanged;
         const bool endpointChanged = gX1EBattSnap.external != ext || sourceChanged;
         gX1EBattSnap.percent = pct;
         gX1EBattSnap.external = ext;
         gX1EBattSnap.charging = chg;
-        gX1EBattSnap.full = ext && !chg && !disch && (pct >= 98);
+        gX1EBattSnap.full = guardedFull;
         if (endpointChanged) {
             x1ePldInvalidateLocked();
             publish = true;
@@ -5138,7 +5188,7 @@ static void x1ePmicRecvCb(void *, QcomGlinkChannel *, const uint8_t *data, uint3
         uint64_t deadline = 0;
         x1eBattScheduleSeconds(deadline, 30u); // six missed five-second status polls
         x1eBattObserveRateLocked(changedSource, deadline);
-        gX1EBattSnap.limitHeld = ext && pct >= static_cast<int>(gX1EBattSnap.appliedStop) && !chg && !disch;
+        gX1EBattSnap.limitHeld = guardedLimit;
         gX1EBattNeedStatus = false;
         x1eBattScheduleSeconds(gX1EBattNextStatus, 5u);
         publish = true;
@@ -5172,7 +5222,7 @@ static void x1eBattPublishIoreg()
     snprintf(buf, sizeof(buf),
         "up=%d pct=%d%% ext=%d chg=%d mV=%u mA=%d tmp=%d cap=%u/%u(des=%u,u=%u) cyc=%u ser=%s "
         "tte/ttf=%u/%u raw=%u/%u ema=%d/%u notif=%u/%u badInfo=%u lim=%u/%u ack=%u pending=%d held=%d "
-        "src=%u st=0x%x/0x%x rx=%u(i=%u,s=%u,t=%u) pld=%d(stamp=%llu,cpu=%u/%u/%u,gpu=%u,usb=%u/%u,sys=%u)",
+        "src=%u st=0x%x/0x%x rx=%u(i=%u,s=%u,t=%u) pld=%d(stamp=%llu,cpu=%u/%u/%u,gpu=%u,usb=%u/%u,sys=%u) guard=%d/%u/%u",
         gX1EPmicUp ? 1 : 0, gX1EBattSnap.percent, gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
         gX1EBattSnap.voltageMv, gX1EBattSnap.amperageMa, gX1EBattSnap.tempCentiC, gX1EBattSnap.curCap, gX1EBattSnap.fullCap,
         gX1EBattSnap.designCap, gX1EBattSnap.powerUnit, gX1EBattSnap.cycleCount,
@@ -5189,7 +5239,8 @@ static void x1eBattPublishIoreg()
         gX1EBattSnap.pldPowerMw[x1e_pld::Cpu0], gX1EBattSnap.pldPowerMw[x1e_pld::Cpu1],
         gX1EBattSnap.pldPowerMw[x1e_pld::Cpu2], gX1EBattSnap.pldPowerMw[x1e_pld::Gpu],
         gX1EBattSnap.pldPowerMw[x1e_pld::UsbIn], gX1EBattSnap.pldPowerMw[x1e_pld::UsbOut],
-        gX1EBattSnap.pldPowerMw[x1e_pld::System]);
+        gX1EBattSnap.pldPowerMw[x1e_pld::System],
+        gX1EBattGuard.sleeping ? 1 : 0, gX1EBattGuard.holds, gX1EBattGuard.wakePending ? 1 : 0);
     gX1EDisplay->setProperty("X1EBattery", buf);
 
     char gbuf[384];
@@ -5270,6 +5321,14 @@ static void x1eBattPollStepLocked()
     // Expire estimates even if the firmware has stopped replying altogether.
     const bool woke = __atomic_exchange_n(&gX1EBattWakeReapply, 0, __ATOMIC_ACQ_REL) != 0;
     if (woke) {
+        if (gX1EBattWakeLogs < 8u || (gX1EBattWakeLogs & 63u) == 0u) {
+            IOLog("[x1e-batt] wake reapply poll valid=%d/%d ext=%d chg=%d pct=%d src=%u pmic=%d guard_wake=%d n=%u\n",
+                  gX1EBattSnap.infoValid ? 1 : 0, gX1EBattSnap.statusValid ? 1 : 0,
+                  gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
+                  gX1EBattSnap.percent, gX1EBattSnap.chgSource, gX1EPmicUp ? 1 : 0,
+                  gX1EBattGuard.wakePending ? 1 : 0, gX1EBattWakeLogs);
+        }
+        gX1EBattWakeLogs++;
         gX1EBattTime = {};
         gX1EBattNeedInfo = true;
         gX1EBattNeedStatus = true;
@@ -8014,6 +8073,11 @@ static IOReturn x1eSystemSleepWakeHandler(void *, void *, UInt32 messageType, IO
         const uint64_t tStart = x1eSleepCoordNowMs();
         uint64_t hidMs = 0, gpuMs = 0, cpuMs = 0;
         IOLog("[x1e-sleep] Driver PreSleep coordinator entering\n");
+        gX1EBattGuard.beginSleep();
+        IOLog("[x1e-batt] sleep guard armed (valid=%d/%d ext=%d chg=%d pct=%d entries=%u)\n",
+              gX1EBattSnap.infoValid ? 1 : 0, gX1EBattSnap.statusValid ? 1 : 0,
+              gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
+              gX1EBattSnap.percent, gX1EBattGuard.sleepEntries);
         // Stop new governor work and drain any in-flight CPU governor tick
         // before the sleep downshift, so an old request cannot be re-sent after
         // the sleep frequency was applied.
@@ -8097,6 +8161,11 @@ static IOReturn x1eSystemSleepWakeHandler(void *, void *, UInt32 messageType, IO
         uint64_t cpuMs = 0, gpuMs = 0, hidMs = 0;
         IOLog("[x1e-sleep] Driver PostWake coordinator resuming\n");
         x1eEcSetModernStandby(false);
+        gX1EBattGuard.beginWake(x1eSleepCoordNowMs());
+        IOLog("[x1e-batt] wake guard released; reapply armed (valid=%d/%d ext=%d chg=%d pct=%d wakes=%u)\n",
+              gX1EBattSnap.infoValid ? 1 : 0, gX1EBattSnap.statusValid ? 1 : 0,
+              gX1EBattSnap.external ? 1 : 0, gX1EBattSnap.charging ? 1 : 0,
+              gX1EBattSnap.percent, gX1EBattGuard.wakes);
         __atomic_store_n(&gX1EBattWakeReapply, 1, __ATOMIC_RELEASE);
 #if X1E_USB4_HANDOFF && !X1E_USB4_PORT2
         x1eInvalidateTypecSnapshotsForPower();

@@ -1037,3 +1037,157 @@ paths = [
 ]
 command = "clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-video tools/stage1-kc/native-video/test_vpu33_hfi_host.c tools/stage1-kc/native-video/X1EVpu33Hfi.c -o {tmp}/test_vpu33_hfi_host && {tmp}/test_vpu33_hfi_host"
 timeout = 60
+
+[[test]]
+id = "xnu-work-interval-abi"
+description = "LOG-03/LOG-04 XNU patches: work_interval ops 6-8 ABI offsets, dispatch model, host_statistics64 104/62 policy, series apply"
+paths = [
+  "patches/xnu-x1e/0051-x1e-host-vm-stats-newer-revision.patch",
+  "patches/xnu-x1e/0052-x1e-work-interval-instance-start-update-finish.patch",
+  "patches/xnu-x1e/0053-x1e-work-interval-release-thread-group.patch",
+  "patches/xnu-x1e/0054-x1e-work-interval-create2-privilege-selection.patch",
+  "patches/xnu-x1e/0055-x1e-priv-restore-work-interval-mac-policy.patch",
+  "patches/xnu-x1e/series",
+  "tools/stage1-kernel/test_xnu_work_interval.cpp",
+  "tools/stage1-kernel/test_xnu_work_interval.py",
+]
+command = "python3 tools/stage1-kernel/test_xnu_work_interval.py"
+timeout = 120
+
+[[test]]
+id = "i2chid-personality"
+description = "LOG-09 X1EI2CHID codeless IOHIDEventDriver personality matches only the touchscreen (Vendor 10182/Product 291)"
+paths = [
+  "tools/stage1-kc/build-kc-x1e.sh",
+  "tools/stage1-kc/i2chid_personalities.py",
+  "tools/stage1-kc/test_i2chid_personality.py",
+]
+command = "python3 tools/stage1-kc/test_i2chid_personality.py"
+timeout = 30
+
+[[test]]
+id = "disabled-jobs-policy"
+description = "LOG-02 disabled-jobs ownership/reconcile/restore, security-label guard, health check model and empty default list"
+paths = [
+  "tools/macos/disabled_jobs.py",
+  "tools/macos/x1e-disabled-jobs.py",
+  "tools/macos/disabled-jobs.list",
+  "tools/macos/com.x1e.disabled-jobs.plist",
+  "tools/macos/test_disabled_jobs.py",
+]
+command = "python3 tools/macos/test_disabled_jobs.py"
+timeout = 60
+
+[[test]]
+id = "airplay-defaults-policy"
+description = "LOG-06 AirPlay/ScreenSharing defaults persistence preserves keys, types, idempotence and refuses malformed plists"
+paths = [
+  "tools/macos/x1e-airplay-defaults.py",
+  "tools/macos/com.x1e.airplay-defaults.plist",
+  "tools/macos/test_airplay_defaults.py",
+]
+command = "python3 tools/macos/test_airplay_defaults.py"
+timeout = 60
+
+[[test]]
+id = "gpu-bo-lifecycle"
+description = "LOG-01 GPU BO pin/map failure, duplicate close, shared-BO fence release, reset/sleep ownership, quota and idle-unpin invariants"
+paths = [
+  "tools/stage1-kc/native-gpu/X1EGpuBoLifecycle.h",
+  "tools/stage1-kc/native-gpu/test_gpu_bo_lifecycle.cpp",
+  "tools/stage1-kc/native-gpu/X1EAdrenoService.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-gpu tools/stage1-kc/native-gpu/test_gpu_bo_lifecycle.cpp -o {tmp}/test_gpu_bo_lifecycle && {tmp}/test_gpu_bo_lifecycle"
+timeout = 60
+
+[[test]]
+id = "wifi-scan-ie-bounds"
+description = "LOG-07 Wi-Fi scan IE complete-TLV bounds, null/oversize clamping and malformed-tail trimming"
+paths = [
+  "tools/stage1-kc/native-wifi/WifiScanResult.h",
+  "tools/stage1-kc/native-wifi/X1EApple80211.cpp",
+  "tools/stage1-kc/native-wifi/test_wifi_scan_ie.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_scan_ie.cpp -o {tmp}/test_wifi_scan_ie && {tmp}/test_wifi_scan_ie"
+timeout = 60
+
+[[test]]
+id = "wifi-sleep-budget"
+description = "LOG-07 X1EWifi kOff 200 ms bounded PM wait budget helper"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EWifiSleepPolicy.h",
+  "tools/stage1-kc/native-wifi/X1EWifi.cpp",
+  "tools/stage1-kc/native-wifi/test_wifi_sleep_policy.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_sleep_policy.cpp -o {tmp}/test_wifi_sleep_policy && {tmp}/test_wifi_sleep_policy"
+timeout = 60
+
+[[test]]
+id = "wifi-mhi-recovery-model"
+description = "PR120-W3-MHI diagnostic state model: normal M3, suspend cancel, crash, recovery-time sleep rejection and retryable failure"
+paths = [
+  "tools/stage1-kc/native-wifi/X1EWifiM3RecoveryPolicy.h",
+  "tools/stage1-kc/native-wifi/test_wifi_mhi_recovery.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-wifi tools/stage1-kc/native-wifi/test_wifi_mhi_recovery.cpp -o {tmp}/test_wifi_mhi_recovery && {tmp}/test_wifi_mhi_recovery"
+timeout = 60
+
+[[test]]
+id = "battery-sleep-guard"
+description = "LOG-05 battery sleep guard: holds transient sleep-time AC loss, accepts genuine wake unplug, full/limit exceptions and wake deadline"
+paths = [
+  "tools/stage1-kc/native-display/X1EBatterySleepGuard.h",
+  "tools/stage1-kc/native-display/X1EGopDisplay.cpp",
+  "tools/stage1-kc/native-display/test_battery_sleep_guard.cpp",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/stage1-kc/native-display tools/stage1-kc/native-display/test_battery_sleep_guard.cpp -o {tmp}/test_battery_sleep_guard && {tmp}/test_battery_sleep_guard"
+timeout = 60
+
+[[test]]
+id = "native-metal-frontend-ycbcr"
+description = "NativeMetal prepare-frontend render encoder dealloc insertion preserves the YCbCr converter block"
+paths = [
+  "tools/stage4-native-metal/prepare-frontend.py",
+  "tools/stage4-native-metal/test_prepare_frontend_ycbcr.py",
+]
+command = "python3 tools/stage4-native-metal/test_prepare_frontend_ycbcr.py"
+timeout = 30
+
+[[test]]
+id = "ane-negative-cache"
+description = "LOG-08 bounded content-fingerprint/TTL negative cache for repeated ANE MIL compile failures"
+paths = [
+  "tools/cdsp-npu/ane_system/X1EAneNegativeCache.h",
+  "tools/cdsp-npu/ane_system/test_ane_negative_cache.cpp",
+  "tools/cdsp-npu/ane_system/x1e_aned.mm",
+]
+command = "clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Itools/cdsp-npu/ane_system tools/cdsp-npu/ane_system/test_ane_negative_cache.cpp -o {tmp}/test_ane_negative_cache && {tmp}/test_ane_negative_cache"
+timeout = 60
+
+[[test]]
+id = "ane-mil-fixtures"
+description = "LOG-08 synthetic MIL fixtures: failure stage/op reporting and CPU-reference function context (darwin/Foundation)"
+platform = "darwin"
+paths = [
+  "tools/cdsp-npu/ane_bridge/X1EAneCore.hpp",
+  "tools/cdsp-npu/ane_bridge/X1EAneCpuRef.hpp",
+  "tools/cdsp-npu/ane_system/x1e_aned.mm",
+  "tools/cdsp-npu/ane_system/test_mil_fixtures.mm",
+]
+command = "clang++ -std=c++17 -fobjc-arc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -framework Foundation -framework Accelerate tools/cdsp-npu/ane_system/test_mil_fixtures.mm -o {tmp}/test_mil_fixtures && {tmp}/test_mil_fixtures"
+timeout = 90
+
+[[test]]
+id = "ane-fail-safe"
+description = "LOG-08 fail-safe ANE bootstrap/npud launcher: rollback on not-ready/failure, disabled flag, inherit entitlement and launchd KeepAlive policy"
+paths = [
+  "tools/cdsp-npu/ane_system/x1e-ane-bootstrap.sh",
+  "tools/cdsp-npu/ane_system/x1e-npud-start.sh",
+  "tools/cdsp-npu/ane_system/install-aned.sh",
+  "tools/cdsp-npu/ane_system/rollback-aned.sh",
+  "tools/cdsp-npu/ane_system/com.x1e.aned.plist",
+  "tools/cdsp-npu/ane_system/com.x1e.npud.plist",
+  "tools/cdsp-npu/tests/test_ane_fail_safe.py",
+]
+command = "python3 tools/cdsp-npu/tests/test_ane_fail_safe.py"
+timeout = 90

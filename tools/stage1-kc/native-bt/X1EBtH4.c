@@ -524,7 +524,11 @@ static void handle_tx_frame(struct x1e_bt_h4 *h4, uint8_t *frame, size_t len)
                         le_meta_payload[le_meta_len++] = sub;
                         switch (sub) {
                         case 0x01u: /* BD_VSC_LE_META_ENA_FEATURES */
+                            break;
                         case 0x03u: /* REMV_IRK_FROM_LIST / remove matching rule */
+                            /* Remove frees one matching-rule slot (bounded by the initial 0x7F budget). */
+                            if (h4->le_meta_adv_remaining < 0x7Fu)
+                                h4->le_meta_adv_remaining++;
                             break;
                         case 0x02u: /* ADD_ADV_MATCHING_RULE / ADD_IRK_TO_LIST */
                             le_meta_payload[le_meta_len++] = h4->le_meta_adv_remaining;

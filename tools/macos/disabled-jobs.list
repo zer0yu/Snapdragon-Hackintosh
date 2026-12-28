@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# LOG-02 default disabled-jobs list: intentionally EMPTY.
+#
+# Do not add security-sensitive services (endpointsecurityd, xprotectd,
+# prngseedd, watchdogd, mobileactivationd) here. Only add a verified launchd
+# label after confirming missing functionality, security impact and explicit
+# user authorization; an individual security-sensitive label also requires
+# --allow-security-label <label> on the command line.
+#
+# The existing com.apple.watchdogd disable mechanism belongs to the image/Data
+# volume setup and is preserved untouched by this tool.  Because the default
+# list is empty, x1e-disabled-jobs disables nothing on a fresh system and
+# restores nothing it did not itself change.
+#
+# Syntax (one per line):
+#   com.apple.example.daemon            # system domain, reason after '#'
+#   system/com.apple.example.daemon
+#   gui/501/com.apple.example.agent
+#   gui/com.apple.example.agent         # expands to every local GUI uid

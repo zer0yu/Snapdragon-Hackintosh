@@ -94,6 +94,14 @@ GPU 用户态是 Metal 插件 `NativeAdrenoMetalV2.bundle`，基于 UniXNU/Nativ
 - **26C62 KC 内置 USB 音频**：`AppleUSBAudio` 与 `IOAudioFamily` 已加入 26C62 `X1E_USB4=1` 保留清单（110 项 fileset），USB Audio Class 设备可绑定原生 CoreAudio 驱动；83ED 物理 USB 采集尚待验证。
 - **R1c DVFS 诊断/保护**：R1c 源码（遥测、SCMI performance 解码、保护链、KC 布局预留、GPU DCVS 策略、DVFS R0 TSV 工具）已合入 `main`，57 项 host tests 通过。仅合入源码、未部署到真机；当前基线仍是外接显示睡眠保护 KC `2060c71f…`。
 
+### 2026-12-28 日志问题修复批次（仅源码与测试）
+
+- **XNU ABI（LOG-03/04）：** 补丁 `0051`–`0055` 增加 `host_statistics64` 新计数容忍、work_interval 实例 ABI ops 6/7/8、线程组生命周期、CREATE2 权限选择与 work_interval MAC 策略恢复；`tools/stage1-kernel/test_xnu_work_interval.py` 在干净 XNU 树验证真实补丁头文件、分发模型与整组 series 应用。
+- **GPU/输入/用户态（LOG-01/02/06/09）：** host 测试覆盖 BO 生命周期不变量、默认空清单且带所有权记录的 disabled-jobs 框架、AirPlay/ScreenSharing 默认值安装器、仅匹配触摸屏（Vendor 10182/Product 291）的 codeless `X1EHIDEventDriver` personality。
+- **Wi-Fi/电池睡眠（LOG-05/07）：** `kOff` 200 ms 有界等待预算与 M3 恢复状态模型、扫描 IE 完整 TLV 边界/截断、`X1EBatterySleepGuard.h` AC 状态保护以及 `X1EGopDisplay.cpp` 限速 PMIC/GLINK 唤醒诊断；主动 PD 属性写入在固件 ABI 确认前保持停用。
+- **ANE（LOG-08）：** 编译/存储前有界内容指纹负缓存、按后端区分失败原因、合成 MIL fixture，以及失败回滚 Apple ANE 的 fail-safe bootstrap/npud 启动脚本。
+- **验证边界：** 以上均为源码与主机测试验证；统一 KC 构建因缺少离线输入而阻塞，真机安装、睡眠功耗与压力验证尚未执行。
+
 ## 安全设计
 
 - 内置 NVMe 驱动只接受落在 `[X1E_NVME_SAFE_FIRST, X1E_NVME_SAFE_LAST]` 区间内、并且位于 Apple APFS 或 iSC 分区之内的写入。区间外的写入一律拒绝，找不到符合条件的分区时整块盘保持只读。

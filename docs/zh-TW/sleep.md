@@ -73,6 +73,11 @@ ioreg -l -w 0 | grep -E 'X1EGpuIdleUnpins|X1EGpuIdleUnpinMiB|X1EGpuSlumberEntrie
 外接顯示在線時應看到 `ext=1` 且 `rpmh_skip` 增長；`wdt=` 反映 GWDT escort 計數；正常合成負載下 GPU 閒置回收計數會增加。僅供診斷時可在單獨啟動項加入 `x1e-gpu-idle-unpin-ms=0` 關閉閒置 BO 清掃。
 
 
+### 電池睡眠保護與 Wi-Fi 睡眠預算（2026-12-28，僅原始碼與測試）
+
+- `X1EGopDisplay.cpp` 在進入睡眠時啟用 `X1EBatterySleepGuard`：睡眠期間看似 AC 掉電的瞬時 PMIC/GLINK 更新會保留至喚醒，而真實拔出、滿電與限充轉換會正常通過；喚醒重新查詢會記錄日誌（`X1EBattery` IORegistry 的 `guard=`）。此保護不取代必需的 AC/充電正確性與原始 mWh 實機驗證。
+- `X1EWifi::setPowerState(kOff)` 對停止射頻與進入 M3 共用 200 ms PM 等待預算（`X1EWifiSleepPolicy.h`），保留現有 `cancelSystemSleep` 路徑與 `x1e-wifi-sleep-mode=1` 回退。host 測試涵蓋預算邏輯，但實機睡眠/喚醒與 IP 連續性在獲准建置部署前仍為 BLOCKED。
+
 ## 硬體實測紅線（嚴禁開啟）
 
 * **RPMh 禁區位**：嚴禁開啟 `0x10 (mmcx.lvl)`（DPU 掉電致永久黑屏）、`0x80 (xo.lvl)` 與 `0x800 (lnoc.lvl / xo2.lvl)`（均實測觸發硬重啟回 Ubuntu；程式碼層已透過上限 `0x7FF` 攔截 `0x800`）。

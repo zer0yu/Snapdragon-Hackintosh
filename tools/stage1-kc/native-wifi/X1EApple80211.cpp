@@ -599,7 +599,9 @@ void cached_scan_done(thread_call_param_t, thread_call_param_t)
 // Apple80211 PHY mode flags: 0x2 = 11a, 0x4 = 11b, 0x8 = 11g, 0x10 = 11n, 0x80 = 11ac, 0x100 = 11ax, 0x200 = 11be.
 void parse_bss_phy_and_width(const uint8_t *ie, uint16_t ie_len, uint32_t mhz, uint32_t &phy_mode, uint32_t &width_flag)
 {
-    x1e_a80211_parse_bss_phy_and_width(ie, ie_len, mhz, &phy_mode, &width_flag);
+    const uint16_t bounded = ie_len > SHENG_WIFI_SCAN_ELEMENTS_BYTES ? SHENG_WIFI_SCAN_ELEMENTS_BYTES : ie_len;
+    const uint16_t complete = (uint16_t)sheng_wifi_ie_complete_length(ie, bounded);
+    x1e_a80211_parse_bss_phy_and_width(ie, complete, mhz, &phy_mode, &width_flag);
 }
 
 void parse_bss_rsn_akms(const uint8_t *ie, uint16_t ie_len, bool &has_psk, bool &has_sae)
@@ -608,6 +610,10 @@ void parse_bss_rsn_akms(const uint8_t *ie, uint16_t ie_len, bool &has_psk, bool 
     has_sae = false;
     if (!ie)
         return;
+    {
+        const uint16_t bounded = ie_len > SHENG_WIFI_SCAN_ELEMENTS_BYTES ? SHENG_WIFI_SCAN_ELEMENTS_BYTES : ie_len;
+        ie_len = (uint16_t)sheng_wifi_ie_complete_length(ie, bounded);
+    }
     for (unsigned o = 0; o + 2 <= ie_len && o + 2 + ie[o + 1] <= ie_len; o += 2 + ie[o + 1]) {
         if (ie[o] != 48)
             continue;
@@ -778,8 +784,19 @@ void fill_result(scan_result &r, const nw_bss_info &b, uint32_t requestBytes,
 {
     memset(&r, 0, sizeof r);
     r.version = 1;
+    const uint16_t raw_ie_len = b.ie_len;
+    const uint16_t clamped_ie_len = raw_ie_len > SHENG_WIFI_SCAN_ELEMENTS_BYTES ? SHENG_WIFI_SCAN_ELEMENTS_BYTES : raw_ie_len;
+    const uint16_t complete_ie_len = (uint16_t)sheng_wifi_ie_complete_length(b.ie, clamped_ie_len);
+    if (clamped_ie_len != complete_ie_len || raw_ie_len != clamped_ie_len) {
+        static unsigned gIeTrimLogs;
+        if (gIeTrimLogs < 8u) {
+            gIeTrimLogs++;
+            log("a80211: scan IE bounded raw=%u complete=%u (AP identity redacted)\n",
+                static_cast<unsigned>(raw_ie_len), static_cast<unsigned>(complete_ie_len));
+        }
+    }
     uint32_t phy = 0, bw = kChanWidth20;
-    parse_bss_phy_and_width(b.ie, b.ie_len, b.freq_mhz, phy, bw);
+    parse_bss_phy_and_width(b.ie, clamped_ie_len, b.freq_mhz, phy, bw);
     fill_channel(r.ch, b.freq_mhz, bw, channel_extra_flags(b.freq_mhz, chans, chan_count));
     r.noise_known = 1;
     r.noise = -95;
@@ -792,7 +809,7 @@ void fill_result(scan_result &r, const nw_bss_info &b, uint32_t requestBytes,
     memcpy(r.ssid, b.ssid, 32);
     uint64_t now = 0;
     absolutetime_to_nanoseconds(mach_continuous_time(), &now);
-    sheng_wifi_scan_result_stamp(&r, b.ie, b.ie_len, b.age_ms, now, requestBytes);
+    sheng_wifi_scan_result_stamp(&r, b.ie, clamped_ie_len, b.age_ms, now, requestBytes);
 }
 int copy_out(const apple80211req &rq, const void *src, size_t size)
 {
@@ -885,7 +902,8 @@ void country(char cc[3])
     for (int i = 0, n = nw_wifi_bss_count(); i < n; ++i) {
         if (nw_wifi_bss_get(i, &b) || b.signal_dbm <= best)
             continue;
-        for (unsigned o = 0; o + 2 <= b.ie_len && o + 2 + b.ie[o + 1] <= b.ie_len; o += 2 + b.ie[o + 1])
+        const uint16_t ie_len = (uint16_t)sheng_wifi_ie_complete_length(b.ie, b.ie_len);
+        for (unsigned o = 0; o + 2 <= ie_len && o + 2 + b.ie[o + 1] <= ie_len; o += 2 + b.ie[o + 1])
             if (b.ie[o] == 7 && b.ie[o + 1] >= 2 && b.ie[o + 2] >= 'A' && b.ie[o + 2] <= 'Z' && b.ie[o + 3] >= 'A' && b.ie[o + 3] <= 'Z') {
                 cc[0] = static_cast<char>(b.ie[o + 2]);
                 cc[1] = static_cast<char>(b.ie[o + 3]);

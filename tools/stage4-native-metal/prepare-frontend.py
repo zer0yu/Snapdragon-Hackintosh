@@ -344,6 +344,46 @@ def replace_once(source, marker, replacement):
     return source.replace(marker, replacement, 1)
 
 
+def add_render_encoder_dealloc(text):
+    """Insert the render-encoder dealloc hook, preserving an optional YCbCr block."""
+    render_marker = """    nm_v2_batch_fence_sync(_cmdBuf->_batch, 0u);
+    _cmdBuf->_hasGpuCommands = YES;
+}
+@end
+
+@implementation NMV2RenderCommandEncoder"""
+    render_marker_ycbcr = """    nm_v2_batch_fence_sync(_cmdBuf->_batch, 0u);
+    _cmdBuf->_hasGpuCommands = YES;
+}
+@end
+
+#include "nm_ycbcr_2p_metallib.h\""""
+    render_replacement = """    nm_v2_batch_fence_sync(_cmdBuf->_batch, 0u);
+    _cmdBuf->_hasGpuCommands = YES;
+}
+- (void)dealloc {
+    if (!_ended) {
+        [self endEncoding];
+    }
+}
+@end
+
+"""
+    if text.count(render_marker_ycbcr) == 1:
+        # The YCbCr gates patch inserts a converter block between this encoder's
+        # @end and @implementation NMV2RenderCommandEncoder; keep that block.
+        return text.replace(
+            render_marker_ycbcr,
+            render_replacement + """#include "nm_ycbcr_2p_metallib.h\"""",
+            1,
+        )
+    return replace_once(
+        text,
+        render_marker,
+        render_replacement + "@implementation NMV2RenderCommandEncoder",
+    )
+
+
 def compute_mip_writes(text):
     # v59 has no mip descriptor packing. Adapt the texture-view path from
     # UniXNU/NativeMetal 24d1597, without changing ordinary or graphics slices.
@@ -855,26 +895,7 @@ def guard_wait_and_post_seal_handlers(text):
 - (void)setComputePipelineState:(id<MTLComputePipelineState>)state {""",
     )
 
-    text = replace_once(
-        text,
-        """    nm_v2_batch_fence_sync(_cmdBuf->_batch, 0u);
-    _cmdBuf->_hasGpuCommands = YES;
-}
-@end
-
-@implementation NMV2RenderCommandEncoder""",
-        """    nm_v2_batch_fence_sync(_cmdBuf->_batch, 0u);
-    _cmdBuf->_hasGpuCommands = YES;
-}
-- (void)dealloc {
-    if (!_ended) {
-        [self endEncoding];
-    }
-}
-@end
-
-@implementation NMV2RenderCommandEncoder""",
-    )
+    text = add_render_encoder_dealloc(text)
 
     text = replace_once(
         text,

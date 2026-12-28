@@ -628,6 +628,10 @@ python3 tools/perf-suite/x1e-triage.py <logs-or-dir>         # 日志签名计�
 
 **晚间真机更新（2026-12-21 UTC）：** 一次 Ubuntu Live 会话完成新 KC/ADT + CMIO TOML 部署及物理验证：CMIO 维护启动激活（`X1E Camera [activated enabled]`，默认 `lp-sip0=2050` 保持）、相机枚举/CMIO 干净抓帧/Photo Booth 干净；DM72u 4K 镜像 + Quartz 扩展（两个独立屏）、镜像↔扩展两轮、双屏点击、热插拔恢复与计数器检查（`X1EExternalFetch=Yes`、外接 fallback 0）；电池放电/充电/低电量测量；新 KC+bundle `gl_mipmap_test` `GL_MIPMAP_OK`。腾讯会议预览有白块而 X1E Camera 直连/CMIO 抓帧/Photo Booth 干净（腾讯渲染问题，未解决）；`battery-power-diag.sh` 已修正 64 位 signed 电流与 W。仍延后：3 次正常关机、AirPods/AirDrop、live Preboot 修复、USB/dock 其余物理、远程 GitHub 更新。证据：`local-recovery/26c62/next-goal/phase7c-physical-results.md`。
 
+### 日志问题修复用户态工具（2026-12-28，仅主机测试验证，未部署）
+
+源码树新增的脚本/plist 只能在获批构建后于目标机执行：`tools/macos/x1e-disabled-jobs.py`（默认空清单、带所有权记录的启用/恢复，绝不自动禁用安全服务）、`tools/macos/x1e-airplay-defaults.py`（四个 AirPlay/ScreenSharing 兼容键）、`tools/cdsp-npu/ane_system/{x1e-ane-bootstrap.sh,x1e-npud-start.sh,com.x1e.npud.plist}`（HMX/CDSP readiness 与回退 Apple ANE）及更新后的 `rollback-aned.sh`。`tools/cdsp-npu/build.sh` 构建并 ad-hoc 签名 `x1e-aned`；`X1EBatterySleepGuard.h` 等支撑 LOG-05/LOG-09 主机测试。2026-12-28 macOS 工作站缺少 V2 KC 构建输入，因此这些工具仅完成源码/测试验证；部署前先运行产物包中的 `verify-build.sh` 与只读 `verify-on-device.sh`。
+
 ## 10. 恢复与排错
 
 - **Metal 着色器 / Clang PCM 缓存排错**：沙盒浏览器会将编译后的 MSL/IR3 着色器持久化到 `<应用缓存>/com.apple.metal/x1e-nmv2-v1/`，并只读复用 `/Library/GPUBundles/NativeAdrenoMetal.cache/msl-modules-<osversion>`。如需排查缓存问题，可设置 `NATIVE_METAL_DISABLE_RO_PCM=1` 关闭只读共享 PCM，或设置 `NATIVE_METAL_DISABLE_DISK_CACHE=1` 禁用磁盘着色器缓存。

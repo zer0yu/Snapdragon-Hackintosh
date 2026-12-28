@@ -39,14 +39,37 @@ static inline uint16_t sheng_wifi_scan_elements_room(uint32_t request_bytes)
     return (uint16_t)(room < SHENG_WIFI_SCAN_ELEMENTS_BYTES ? room : SHENG_WIFI_SCAN_ELEMENTS_BYTES);
 }
 
+// Length of the longest prefix of complete 802.11 information elements (TLV)
+// inside [0, length), bounded by the 2048-byte scan record field. A malformed
+// tail (length byte past the buffer, or trailing short bytes) is excluded so
+// CoreWiFi never receives truncated TLVs; valid 802.11 IE streams are copied
+// unchanged. A NULL pointer yields 0 so callers never dereference it.
+static inline size_t sheng_wifi_ie_complete_length(const uint8_t *ie, size_t length)
+{
+    if (!ie || length == 0)
+        return 0;
+    if (length > SHENG_WIFI_SCAN_ELEMENTS_BYTES)
+        length = SHENG_WIFI_SCAN_ELEMENTS_BYTES;
+    size_t offset = 0;
+    while (offset + 2u <= length) {
+        const size_t tlv = 2u + (size_t)ie[offset + 1u];
+        if (offset + tlv > length)
+            break;
+        offset += tlv;
+    }
+    return offset;
+}
+
 // The part of a record that depends on the hand-out: the age and the time heard, and the elements the request has room for.
 static inline void sheng_wifi_scan_result_stamp(struct sheng_wifi_scan_result *r, const uint8_t *elements, size_t length, uint32_t age_ms,
                                                 uint64_t now_ns, uint32_t request_bytes)
 {
     const uint16_t room = sheng_wifi_scan_elements_room(request_bytes);
+    const size_t complete = sheng_wifi_ie_complete_length(elements, length);
     r->age_ms = age_ms;
     r->timestamp = sheng_wifi_scan_timestamp(now_ns, age_ms);
-    r->elements_length = (uint16_t)(length < room ? length : room);
-    memcpy(r->elements, elements, r->elements_length);
+    r->elements_length = (uint16_t)(complete < room ? complete : room);
+    if (r->elements_length && elements)
+        memcpy(r->elements, elements, r->elements_length);
 }
 #endif

@@ -1037,7 +1037,9 @@ static inline std::shared_ptr<CpuMilProgram> compile_cpu_mil_from_url(
         if (want) {
             std::string err;
             if (!cpu_detail::build_cpu_proc_ast(funcs[jb.fidx], jb.fmap, prog->base_path, ast, err)) {
-                prog->fail_reason = err;
+                const std::string &shown = funcs[jb.fidx].display_name.empty()
+                    ? jb.name : funcs[jb.fidx].display_name;
+                prog->fail_reason = "cpu ref func " + shown + ": " + err;
                 return prog;
             }
             ast.loaded = true;

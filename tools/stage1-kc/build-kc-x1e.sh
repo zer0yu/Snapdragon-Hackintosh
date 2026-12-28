@@ -198,7 +198,7 @@ if [ ! -f "$USB_OUT/OriginalUsbXhciABI.h" ]; then
     --out "$USB_OUT"
 fi
 
-python3 - "$RECIPE" "$AES_SRC" "$STANDIN_SRC" "$AES_INC" "$AES_OUT" "$STANDIN_OUT" "$NVME_SRC" "$NVME_OUT" "$SDK_KERN_INC" "$DISP_SRC" "$DISP_INC" "$DISP_OUT" "$METAL_SRC" "$METAL_OUT" "$EAN_SRC" "$EAN_OUT" "$NET_SRC" "$NET_OUT" "$NET_INC" "$HID_DIR" "$HID_OUT" "$USB_SRC" "$USB_OUT" "$GPU_PROBE_SRC" "$GPU_PROBE_OUT" <<'PY'
+python3 - "$RECIPE" "$AES_SRC" "$STANDIN_SRC" "$AES_INC" "$AES_OUT" "$STANDIN_OUT" "$NVME_SRC" "$NVME_OUT" "$SDK_KERN_INC" "$DISP_SRC" "$DISP_INC" "$DISP_OUT" "$METAL_SRC" "$METAL_OUT" "$EAN_SRC" "$EAN_OUT" "$NET_SRC" "$NET_OUT" "$NET_INC" "$HID_DIR" "$HID_OUT" "$USB_SRC" "$USB_OUT" "$GPU_PROBE_SRC" "$GPU_PROBE_OUT" "$ROOT/tools/stage1-kc" <<'PY'
 import json
 import os
 import shlex
@@ -229,6 +229,8 @@ hid_dir = Path(sys.argv[20]).resolve()
 hid_out = Path(sys.argv[21]).resolve()
 usb_src = Path(sys.argv[22]).resolve()
 usb_out = Path(sys.argv[23]).resolve()
+sys.path.insert(0, str(Path(sys.argv[26]).resolve()))
+from i2chid_personalities import i2chid_personalities
 
 record = json.JSONDecoder().raw_decode(recipe_path.read_text())[0]
 
@@ -605,14 +607,7 @@ for cname in ("geni-i2c", "hid-rdesc", "i2c-hid", "hid-keyboard", "hid-pointer",
         "com.apple.kpi.mach": "18.0.0",
         "com.apple.kpi.unsupported": "18.0.0"
     },
-    "personalities": {
-        "SnapI2CHIDBus": {
-            "CFBundleIdentifier": "com.x1e.driver.I2CHID",
-            "IOClass": "SnapI2CHIDBus",
-            "IOProviderClass": "IOPlatformDevice",
-            "IONameMatch": "snapintosh,geni-i2c-hid"
-        }
-    }
+    "personalities": i2chid_personalities("com.x1e.driver.I2CHID")
 }, indent=2) + "\n")
 
 # stage 3.3: Qualcomm X1E80100 DWC3 xHCI host controller bridge (AppleUSBXHCI 3-slot subclass + polled-IRQ nub)

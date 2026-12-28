@@ -48,6 +48,7 @@ extern "C" {
 #include "X1EWifiEthernet.h"
 #include "X1EWifiAwdl.h"
 #include "X1EWifiSleepMask.h"
+#include "X1EWifiSleepPolicy.h"
 #include "../native-display/X1EPlatformShared.h"
 #include "../native-display/X1EPowerContract.h"
 #include "../native-display/X1EBoardPower.h"
@@ -1935,7 +1936,12 @@ IOReturn X1EWifi::setPowerState(unsigned long powerStateOrdinal, IOService *what
         if (__atomic_load_n(&gWifiSuspended, __ATOMIC_ACQUIRE) != 0u)
             return kIOPMAckImplied;
         const uint64_t t0 = pNowMs();
-        xlog("setPowerState(kOff): begin (mode=%u)\n", mode);
+        const uint64_t budgetEnd = t0 + kX1EWifiSleepBudgetMs;
+        auto sleepRemainingMs = [&]() -> uint32_t {
+            const uint64_t now = pNowMs();
+            return now >= budgetEnd ? 0u : static_cast<uint32_t>(budgetEnd - now);
+        };
+        xlog("setPowerState(kOff): begin (mode=%u budget=%u ms)\n", mode, kX1EWifiSleepBudgetMs);
         // 1. 同步静默 AWDL，切断 P2P/AirDrop 周期帧与动作帧
         x1e_wifi_awdl_sleep_quiesce();
         x1e_wifi_awdl_radio_power(0);
@@ -1943,26 +1949,33 @@ IOReturn X1EWifi::setPowerState(unsigned long powerStateOrdinal, IOService *what
         nw_wifi_power(0);
         wifiWake();
         bool radioStopped = false;
-        for (uint32_t waited = 0; waited < 1500u; waited += 10u) {
+        for (;;) {
             nw_wifi_status st = {};
             nw_wifi_status_get(&st);
             if (st.state == NW_STA_OFF) {
                 radioStopped = true;
                 break;
             }
-            IOSleep(10);
+            const uint32_t rem = sleepRemainingMs();
+            if (rem == 0u)
+                break;
+            IOSleep(x1eWifiSleepWaitMs(rem));
         }
         // 3. 模式 2：通过 worker 排队进入 MHI M3（免重载固件，绝不拉低 PERST#）
+        //    整个 kOff 回调共享 200 ms 预算，避免 PM 线程被 MHI 等待阻塞；超时走现有
+        //    cancelSystemSleep 路径，或被取消窗口关闭时降级为 mode 1。
         bool m3Ok = false;
         if (mode >= 2u) {
             if (radioStopped) {
-                /* 连续快速睡眠时留出 30 ms 让固件完成 VDEV/管理帧收尾，再关闭 IRQ 进入 M3 */
-                IOSleep(30);
+                /* 连续快速睡眠时留出最多 30 ms 让固件完成 VDEV/管理帧收尾，再关闭 IRQ 进入 M3 */
+                const uint32_t drain = x1eWifiSleepM3DrainMs(sleepRemainingMs());
+                if (drain)
+                    IOSleep(drain);
             }
             nw_wifi_m3_request(1);
             wifiWake();
             nw_wifi_m3_info m3 = {};
-            for (uint32_t waited = 0; waited < 2500u; waited += 10u) {
+            for (;;) {
                 int st = nw_wifi_m3_state(&m3);
                 if (st == NW_WIFI_M3_SUSPENDED) {
                     m3Ok = true;
@@ -1970,7 +1983,10 @@ IOReturn X1EWifi::setPowerState(unsigned long powerStateOrdinal, IOService *what
                 }
                 if (st == NW_WIFI_M3_ERROR)
                     break;
-                IOSleep(10);
+                const uint32_t rem = sleepRemainingMs();
+                if (rem == 0u)
+                    break;
+                IOSleep(x1eWifiSleepWaitMs(rem));
             }
             if (shared) {
                 __atomic_store_n(&shared->wifiM3State, m3.state, __ATOMIC_RELEASE);
@@ -1978,8 +1994,9 @@ IOReturn X1EWifi::setPowerState(unsigned long powerStateOrdinal, IOService *what
                 __atomic_store_n(&shared->wifiM3FailCount, m3.fails, __ATOMIC_RELEASE);
             }
             if (!m3Ok) {
-                xlog("setPowerState(kOff): MHI M3 enter failed (state=%u err=%d dev=%u pm=%#x), requesting sleep-cancel\n",
-                     m3.state, m3.last_err, m3.dev_state, m3.pm_state);
+                xlog("setPowerState(kOff): MHI M3 enter failed within budget (state=%u err=%d dev=%u pm=%#x elapsed=%llu ms), requesting sleep-cancel\n",
+                     m3.state, m3.last_err, m3.dev_state, m3.pm_state,
+                     static_cast<unsigned long long>(pNowMs() - t0));
                 const IOReturn cr = x1epower::cancelSystemSleep("X1EWifi", "mhi-m3-enter-failed");
                 if (cr == kIOReturnSuccess) {
                     __atomic_add_fetch(&gWifiSleepCancelCount, 1u, __ATOMIC_RELAXED);
@@ -1999,10 +2016,13 @@ IOReturn X1EWifi::setPowerState(unsigned long powerStateOrdinal, IOService *what
         // 4. 停放 worker 线程并屏蔽 GIC SPI 141，彻底消除休眠期间的 BAR0 访问与中断干扰
         __atomic_store_n(&gWifiParkRequested, 1u, __ATOMIC_RELEASE);
         wifiWake();
-        for (uint32_t waited = 0; waited < 500u; waited += 10u) {
+        for (;;) {
             if (__atomic_load_n(&gWifiWorkerParked, __ATOMIC_ACQUIRE) != 0u)
                 break;
-            IOSleep(10);
+            const uint32_t rem = sleepRemainingMs();
+            if (rem == 0u)
+                break;
+            IOSleep(x1eWifiSleepWaitMs(rem));
         }
         if (__atomic_load_n(&gMsiAttached, __ATOMIC_ACQUIRE)) {
             (void)armcpu_spi_set_enabled(32u + kWifiMsiSpi, false);

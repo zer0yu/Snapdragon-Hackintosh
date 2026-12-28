@@ -34,6 +34,7 @@
 #include <chrono>
 #include <string>
 #include <sys/stat.h>
+#include <dirent.h>
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
@@ -45,6 +46,7 @@
 #include "../ane_bridge/X1EAneEspressoCpu.hpp"
 #include "../ane_bridge/X1EAneEspressoCompiler.hpp"
 #include "../ane_bridge/X1EAneCompare.hpp"
+#include "X1EAneNegativeCache.h"
 
 #include <cmath>
 #include <fcntl.h>
@@ -1047,6 +1049,120 @@ static NSURL *extract_model_url(id model) {
     return nil;
 }
 
+/* ---- LOG-08: content fingerprint, bounded negative cache and rate-limited failure logs ---- */
+static x1e_ane::NegativeCache g_negCache;
+static x1e_ane::FailureLogLimiter g_failLogLimiter(60000u, 64u);
+static std::mutex g_negCacheMu;
+static uint64_t g_failLogSuppressed = 0u;
+static uint64_t g_failLogEmitted = 0u;
+
+static bool neg_cache_lookup(const x1e_ane::MilFingerprint &fp, uint64_t nowMs, std::string *reason)
+{
+    std::lock_guard<std::mutex> lk(g_negCacheMu);
+    return g_negCache.lookup(fp, nowMs, reason);
+}
+
+static void neg_cache_insert(const x1e_ane::MilFingerprint &fp, uint64_t nowMs, const std::string &reason)
+{
+    if (!fp.valid) return;
+    std::lock_guard<std::mutex> lk(g_negCacheMu);
+    g_negCache.insert(fp, nowMs, reason);
+}
+
+static bool fail_log_allowed(const x1e_ane::MilFingerprint &fp, uint64_t nowMs)
+{
+    const uint64_t key = fp.valid ? x1e_ane::fingerprint_key(fp) : 0ULL;
+    std::lock_guard<std::mutex> lk(g_negCacheMu);
+    if (g_failLogLimiter.allow(key, nowMs)) {
+        g_failLogEmitted++;
+        return true;
+    }
+    g_failLogSuppressed++;
+    return false;
+}
+
+static std::string path_dirname(const std::string &path)
+{
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return ".";
+    if (slash == 0) return "/";
+    return path.substr(0, slash);
+}
+
+static bool hash_file_fnv1a(const std::string &path, uint64_t *hashOut)
+{
+    FILE *fp = fopen(path.c_str(), "rb");
+    if (!fp) return false;
+    uint64_t h = 1469598103934665603ULL;
+    char buf[65536];
+    size_t n = 0;
+    bool any = false;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+        h = x1e_ane::fnv1a64(buf, n, h);
+        any = true;
+    }
+    fclose(fp);
+    if (hashOut) *hashOut = h;
+    return any;
+}
+
+static x1e_ane::MilFingerprint model_fingerprint(NSURL *url, const std::string &segKey)
+{
+    x1e_ane::MilFingerprint fp;
+    fp.segHash = x1e_ane::fnv1a64(segKey.data(), segKey.size());
+    if (!url || !url.path) return fp;
+    const std::string path = [url.path UTF8String] ? [url.path UTF8String] : "";
+    if (path.empty()) return fp;
+    struct stat st {};
+    if (stat(path.c_str(), &st) != 0) return fp;
+
+    std::string base = path;
+    std::vector<std::string> milCandidates;
+    if (S_ISDIR(st.st_mode)) {
+        base = path;
+    } else {
+        base = path_dirname(path);
+        if (path.size() > 4u && path.compare(path.size() - 4u, 4u, ".mil") == 0)
+            milCandidates.push_back(path);
+    }
+    milCandidates.push_back(base + "/model.mil");
+    milCandidates.push_back(base + "/main.mil");
+    uint64_t milHash = 0;
+    bool haveMil = false;
+    for (const auto &cand : milCandidates) {
+        if (hash_file_fnv1a(cand, &milHash)) {
+            haveMil = true;
+            break;
+        }
+    }
+    if (haveMil) fp.milHash = milHash;
+
+    /* Weight sizes/count (never read the 82 MiB weights; names in .tmp bundles are not stable). */
+    DIR *dir = opendir(base.c_str());
+    if (dir) {
+        struct dirent *de = nullptr;
+        while ((de = readdir(dir)) != nullptr) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+            const std::string name(de->d_name);
+            const std::string full = base + "/" + name;
+            struct stat fst {};
+            if (stat(full.c_str(), &fst) != 0 || !S_ISREG(fst.st_mode)) continue;
+            if (name.size() >= 4u && name.compare(name.size() - 4u, 4u, ".mil") == 0) continue;
+            fp.weightBytes += (uint64_t)fst.st_size;
+            fp.weightFiles++;
+        }
+        closedir(dir);
+    }
+    fp.valid = haveMil;
+    return fp;
+}
+
+static std::string shorten_fail_reason(const std::string &reason, size_t limit = 192u)
+{
+    if (reason.size() <= limit) return reason;
+    return reason.substr(0u, limit) + "...";
+}
+
 static NSString *extract_cache_id(id model, uint64_t progHandle) {
     SEL s = sel_registerName("cacheURLIdentifier");
     if (model && [model respondsToSelector:s]) {
@@ -1254,14 +1370,22 @@ static NSDictionary *build_model_attributes(id model, const DaemonProgram &prog)
     return attrs;
 }
 
-static std::shared_ptr<x1e_ane::CpuMilProgram> load_cpu_mil_for_model(id model, NSURL **usedUrlOut = nullptr) {
+static std::shared_ptr<x1e_ane::CpuMilProgram> load_cpu_mil_for_model(id model, NSURL **usedUrlOut = nullptr,
+                                                                      std::string *failOut = nullptr) {
     NSURL *u = extract_model_url(model);
+    auto recordFail = [&](const std::shared_ptr<x1e_ane::CpuMilProgram> &cp, const char *fallback) {
+        if (failOut) {
+            if (cp && !cp->fail_reason.empty()) *failOut = cp->fail_reason;
+            else if (failOut->empty()) *failOut = fallback;
+        }
+    };
     if (u) {
         auto cp = x1e_ane::compile_cpu_mil_from_url(u);
         if (cp && cp->valid) {
             if (usedUrlOut) *usedUrlOut = u;
             return cp;
         }
+        recordFail(cp, "cpu ref: compile failed");
     }
     SEL s2 = sel_registerName("sourceURL");
     if (model && [model respondsToSelector:s2]) {
@@ -1272,19 +1396,29 @@ static std::shared_ptr<x1e_ane::CpuMilProgram> load_cpu_mil_for_model(id model, 
                 if (usedUrlOut) *usedUrlOut = su;
                 return cp;
             }
+            recordFail(cp, "cpu ref: compile failed");
         }
     }
+    if (failOut && failOut->empty()) *failOut = "cpu ref: no model URL";
     return nullptr;
 }
 
-static std::shared_ptr<x1e_ane::CompiledModelPlan> compile_npu_mil_for_model(id model, NSURL **usedUrlOut = nullptr) {
+static std::shared_ptr<x1e_ane::CompiledModelPlan> compile_npu_mil_for_model(id model, NSURL **usedUrlOut = nullptr,
+                                                                             std::string *failOut = nullptr) {
     NSURL *u = extract_model_url(model);
+    auto recordFail = [&](const std::shared_ptr<x1e_ane::CompiledModelPlan> &np, const char *fallback) {
+        if (failOut) {
+            if (np && !np->fail_reason.empty()) *failOut = np->fail_reason;
+            else if (failOut->empty()) *failOut = fallback;
+        }
+    };
     if (u) {
         auto np = x1e_ane::compile_mil_from_url_impl(u);
         if (np && np->supported) {
             if (usedUrlOut) *usedUrlOut = u;
             return np;
         }
+        recordFail(np, "npu: unsupported");
     }
     SEL s2 = sel_registerName("sourceURL");
     if (model && [model respondsToSelector:s2]) {
@@ -1295,8 +1429,10 @@ static std::shared_ptr<x1e_ane::CompiledModelPlan> compile_npu_mil_for_model(id 
                 if (usedUrlOut) *usedUrlOut = su;
                 return np;
             }
+            recordFail(np, "npu: unsupported");
         }
     }
+    if (failOut && failOut->empty()) *failOut = "npu: no model URL";
     return nullptr;
 }
 
@@ -1529,14 +1665,15 @@ static std::shared_ptr<DaemonProgram> compile_for_model(id model, id sandboxExt,
     NSURL *url = extract_model_url(model);
     NSURL *milUrl = nil;
     prog->url_str = (url && url.path) ? [url.path UTF8String] : "";
+    std::string npu_reason, cpu_reason, espresso_reason;
     /* Try compiling NPU MIL plan directly first to avoid eager 22-proc FP32 CPU AST allocation. */
-    prog->npu_plan = compile_npu_mil_for_model(model, &milUrl);
+    prog->npu_plan = compile_npu_mil_for_model(model, &milUrl, &npu_reason);
     if (prog->npu_plan && prog->npu_plan->supported) {
         NSURL *uCompile = milUrl ? milUrl : url;
         if (uCompile && uCompile.path) prog->url_str = [uCompile.path UTF8String];
         prog->model_hash = x1e_ane::compute_plan_cache_id(*prog->npu_plan);
         select_mode_from_gate(prog, prepareDsp);
-    } else if ((prog->cpu_plan = load_cpu_mil_for_model(model, &milUrl)) && prog->cpu_plan->valid) {
+    } else if ((prog->cpu_plan = load_cpu_mil_for_model(model, &milUrl, &cpu_reason)) && prog->cpu_plan->valid) {
         NSURL *uCompile = milUrl ? milUrl : url;
         if (uCompile && uCompile.path) prog->url_str = [uCompile.path UTF8String];
         prog->model_hash = compute_url_mil_hash(uCompile, "mil_");
@@ -1575,6 +1712,7 @@ static std::shared_ptr<DaemonProgram> compile_for_model(id model, id sandboxExt,
             std::shared_ptr<x1e_ane::CompiledModelPlan> npuPlan;
             std::shared_ptr<x1e_ane::EspressoDynamicPlan> espDyn;
             std::string npuErr;
+            if (!ep->fail_reason.empty()) espresso_reason = ep->fail_reason;
             if (x1e_ane::compile_espresso_npu_from_plan(ep, npuPlan, espDyn, npuErr) && npuPlan && npuPlan->supported) {
                 if (espDyn && espDyn->content_hash != 0u) {
                     const std::string ckey = hkey + "|ch=" + std::to_string(espDyn->content_hash);
@@ -1595,9 +1733,22 @@ static std::shared_ptr<DaemonProgram> compile_for_model(id model, id sandboxExt,
                         ep->inputs.size(), ep->outputs.size(), segKey.c_str());
             }
         } else {
-            if (ep && !ep->fail_reason.empty()) prog->fail_reason = ep->fail_reason;
-            else if (prog->cpu_plan && !prog->cpu_plan->fail_reason.empty()) prog->fail_reason = prog->cpu_plan->fail_reason;
-            else prog->fail_reason = "no runnable MIL or Espresso model found";
+            if (ep && !ep->fail_reason.empty()) espresso_reason = ep->fail_reason;
+            if (espresso_reason.empty()) espresso_reason = "espresso: no runnable model";
+            if (npu_reason.empty() && prog->npu_plan && !prog->npu_plan->fail_reason.empty())
+                npu_reason = prog->npu_plan->fail_reason;
+            if (cpu_reason.empty() && prog->cpu_plan && !prog->cpu_plan->fail_reason.empty())
+                cpu_reason = prog->cpu_plan->fail_reason;
+            if (npu_reason.empty()) npu_reason = "npu: unsupported";
+            if (cpu_reason.empty()) cpu_reason = "cpu: no runnable model";
+            if (npu_reason.find("no .mil file found") != std::string::npos &&
+                cpu_reason.find("no .mil file found") != std::string::npos) {
+                prog->fail_reason = "no .mil file found";
+            } else {
+                prog->fail_reason = "npu=[" + shorten_fail_reason(npu_reason) +
+                                    "] cpu=[" + shorten_fail_reason(cpu_reason) +
+                                    "] espresso=[" + shorten_fail_reason(espresso_reason) + "]";
+            }
         }
     }
 
@@ -1945,17 +2096,32 @@ static void program_io_counts(const DaemonProgram &prog, uint32_t &nIn, uint32_t
            withReply:(void (^)(BOOL, NSDictionary *, NSString *, NSError *))reply {
     (void)options;
     (void)qos;
+    std::string segKey;
+    (void)parse_espresso_segment_key(model, &segKey);
+    NSURL *reqUrl = extract_model_url(model);
+    const x1e_ane::MilFingerprint negFp = model_fingerprint(reqUrl, segKey);
+    const uint64_t negNow = steady_now_ms();
+    std::string negReason;
+    if (neg_cache_lookup(negFp, negNow, &negReason)) {
+        if (fail_log_allowed(negFp, negNow)) {
+            fprintf(stderr, "[x1e-aned] compileModel rejected by negative cache (fp=%llx): %s\n",
+                    (unsigned long long)x1e_ane::fingerprint_key(negFp), negReason.c_str());
+        }
+        if (reply) reply(NO, nil, nil,
+                         make_reject_err_for_reason(negReason, @"compileModel:options:qos:error:"));
+        return;
+    }
     auto prog = compile_for_model(model, sandboxExtension, false, true);
     if (!program_is_ready(prog)) {
-        NSURL *u = extract_model_url(model);
-        fprintf(stderr, "[x1e-aned] compileModel failed (%s): %s\n",
-                u && u.path ? [u.path UTF8String] : "(nil)", prog->fail_reason.c_str());
+        if (negFp.valid) neg_cache_insert(negFp, steady_now_ms(), prog->fail_reason);
+        if (fail_log_allowed(negFp, negNow)) {
+            fprintf(stderr, "[x1e-aned] compileModel failed (%s): %s\n",
+                    reqUrl && reqUrl.path ? [reqUrl.path UTF8String] : "(nil)", prog->fail_reason.c_str());
+        }
         if (reply) reply(NO, nil, nil,
                          make_reject_err_for_reason(prog->fail_reason, @"compileModel:options:qos:error:"));
         return;
     }
-    std::string segKey;
-    (void)parse_espresso_segment_key(model, &segKey);
     std::string cidStr = resolve_or_create_cache_id(model, *prog);
     store_cached_program(cidStr, segKey, prog);
     NSDictionary *attrs = build_model_attributes(model, *prog);
@@ -1985,6 +2151,18 @@ static void program_io_counts(const DaemonProgram &prog, uint32_t &nIn, uint32_t
     std::string segKey;
     (void)parse_espresso_segment_key(model, &segKey);
     NSURL *reqUrl = extract_model_url(model);
+    const x1e_ane::MilFingerprint negFp = model_fingerprint(reqUrl, segKey);
+    const uint64_t negNow = steady_now_ms();
+    std::string negReason;
+    if (neg_cache_lookup(negFp, negNow, &negReason)) {
+        if (fail_log_allowed(negFp, negNow)) {
+            fprintf(stderr, "[x1e-aned] loadModel rejected by negative cache (fp=%llx): %s\n",
+                    (unsigned long long)x1e_ane::fingerprint_key(negFp), negReason.c_str());
+        }
+        NSError *err = make_reject_err_for_reason(negReason, @"loadModel:options:qos:error:");
+        if (reply) reply(NO, nil, 0ULL, 0ULL, 0, 0u, 0u, nil, err);
+        return;
+    }
     std::shared_ptr<DaemonProgram> prog;
     std::string cidStr;
     if (existingCid && existingCid.length > 0) {
@@ -2045,11 +2223,14 @@ static void program_io_counts(const DaemonProgram &prog, uint32_t &nIn, uint32_t
         }
     }
     if (!program_is_ready(prog)) {
-        NSURL *u = extract_model_url(model);
-        fprintf(stderr, "[x1e-aned] loadModel failed (cid=%s url=%s): %s\n",
-                existingCid ? [existingCid UTF8String] : "(nil)",
-                u && u.path ? [u.path UTF8String] : "(nil)",
-                prog->fail_reason.c_str());
+        if (negFp.valid) neg_cache_insert(negFp, steady_now_ms(), prog->fail_reason);
+        if (fail_log_allowed(negFp, negNow)) {
+            NSURL *u = extract_model_url(model);
+            fprintf(stderr, "[x1e-aned] loadModel failed (cid=%s url=%s): %s\n",
+                    existingCid ? [existingCid UTF8String] : "(nil)",
+                    u && u.path ? [u.path UTF8String] : "(nil)",
+                    prog->fail_reason.c_str());
+        }
         NSError *err = make_reject_err_for_reason(prog->fail_reason, @"loadModel:options:qos:error:");
         if (reply) reply(NO, nil, 0ULL, 0ULL, 0, 0u, 0u, nil, err);
         return;

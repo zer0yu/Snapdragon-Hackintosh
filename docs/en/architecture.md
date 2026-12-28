@@ -94,6 +94,14 @@ Project updates use a deterministic tar image plus JSON manifest, with a host CL
 - **USB Audio in the 26C62 KC.** `AppleUSBAudio` and `IOAudioFamily` are part of the 26C62 `X1E_USB4=1` keep list (110 fileset entries), so USB audio class devices can bind native CoreAudio drivers; physical USB capture remains to be verified on 83ED.
 - **R1c DVFS diagnostics/protection.** The R1c source (telemetry, SCMI performance decoder, protection chain, KC layout reservation, GPU DCVS policy, DVFS R0 TSV tooling) was merged into `main` with 57 passing host tests. It is source-only and is not deployed to the device; the live baseline remains the external-display sleep guard KC `2060c71f…`.
 
+### 2026-12-28 log-remediation batch (source/tests only)
+
+- **XNU ABI (LOG-03/04):** patches `0051`–`0055` add `host_statistics64` newer-count tolerance, work-interval instance ABI ops 6/7/8, thread-group lifecycle handling, CREATE2 privilege selection and the work-interval MAC policy restore. `tools/stage1-kernel/test_xnu_work_interval.py` checks the real patched headers, dispatch model and series apply in a clean XNU tree.
+- **GPU/input/userland (LOG-01/02/06/09):** host-tested BO lifecycle invariants, empty-by-default ownership-tracked disabled-jobs framework, AirPlay/ScreenSharing defaults installer, touchscreen-only codeless `X1EHIDEventDriver` personality (`Vendor 10182/Product 291`).
+- **Wi-Fi/battery/battery-sleep (LOG-05/07):** bounded 200 ms `kOff` budget and M3 recovery state model, scan IE complete-TLV bounds/clamping, and a `X1EBatterySleepGuard.h` AC-state guard plus rate-limited PMIC/GLINK wake diagnostics in `X1EGopDisplay.cpp`. Active PD property writes remain disabled pending firmware ABI confirmation.
+- **ANE (LOG-08):** bounded content-fingerprint negative cache before compile/store, per-backend fail reasons, synthetic MIL fixtures, and fail-safe bootstrap/npud launchd scripts with rollback to Apple ANE.
+- **Verification boundary:** all entries above are source plus host-test verified only. The unified KC build is blocked on missing offline build inputs; device installation, sleep/power measurements and stress validation remain unrun.
+
 ## Safety design
 
 - The internal NVMe driver accepts a write only if it falls inside `[X1E_NVME_SAFE_FIRST, X1E_NVME_SAFE_LAST]` and inside an Apple APFS or iSC partition. Every other write is rejected, and if no qualifying partition is found the whole disk stays read-only.

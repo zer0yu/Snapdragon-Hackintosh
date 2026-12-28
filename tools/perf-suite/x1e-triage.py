@@ -17,6 +17,24 @@ MAC_RE = re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b")
 HEX_RE = re.compile(r"\b0x[0-9A-Fa-f]+\b")
 NUM_RE = re.compile(r"\b\d+\b")
 
+# Known third-party / platform-noise signatures (LOG-12A..G). These are
+# reported separately as "explained/non-kernel" and never counted as kernel
+# regression failures; counts stay redacted (no SSIDs, IPs, paths or IDs).
+NON_KERNEL_SIGNATURES = {
+    "dia_ranking_crash": (re.compile(r"CommandBarRanking|__NSArray0 objectAtIndex", re.I), "LOG-12A", "third-party-app"),
+    "dia_proxy_9816": (re.compile(r"failed to connect 3:-9816", re.I), "LOG-12A", "proxy-config"),
+    "spotlight_donation_denied": (re.compile(r"SetStoreUpdateService|CoreSpotlight donation|not properly entitled", re.I), "LOG-12B", "third-party-entitlement"),
+    "hid_entitlement_denied": (re.compile(r"IOHIDLibUserClient.*not entitled|not entitled for.*keyboard", re.I), "LOG-12C", "third-party-entitlement"),
+    "contacts_sandbox_write": (re.compile(r"contactsd.*Sandbox access|Sandbox access to file-write-create denied", re.I), "LOG-12D", "sandbox-policy"),
+    "mobileasset_sqlite": (re.compile(r"libsqlite3 API call with an unopened database|mobileassetd", re.I), "LOG-12D", "platform-daemon"),
+    "xprotect_remediator": (re.compile(r"Pirrit Unhandled type|Error querying cloud docs root URL", re.I), "LOG-12E", "platform-security-noise"),
+    "mdm_activation": (re.compile(r"mdmclient.*(?:DEP|activation)", re.I), "LOG-12G", "expected-no-mdm"),
+    "cloudkit_no_account": (re.compile(r"CloudKit.*No primary account|Manatee.*not configured", re.I), "LOG-12G", "expected-no-account"),
+    "contextstore_simulating_crash": (re.compile(r"Simulating crash", re.I), "LOG-12G", "platform-daemon"),
+    "cfprefsd_missing_pref": (re.compile(r"cfprefsd.*Couldn't open", re.I), "LOG-12G", "platform-daemon"),
+    "jetsam_label_missing": (re.compile(r"jetsamproperties.*Job missing a label", re.I), "LOG-12G", "platform-config"),
+}
+
 SIGNATURES = {
     "opengl_mipmap": re.compile(r"gldGenerateTexMipmaps|glGenerateMipmap", re.I),
     "metal_asset_upgrader": re.compile(r"MTLAssetUpgraderD|sliceIDForDevice", re.I),
@@ -49,9 +67,19 @@ def triage_lines(lines: list[str]) -> dict[str, Any]:
                 signature_counts[name] += 1
         if re.search(r"\b(?:error|fault|E |F )\b", line, re.I):
             normalized[redact(line)] += 1
+    non_kernel: collections.Counter[str] = collections.Counter()
+    classified: collections.Counter[str] = collections.Counter()
+    for line in lines:
+        for name, (pattern, log_id, _category) in NON_KERNEL_SIGNATURES.items():
+            if pattern.search(line):
+                non_kernel[name] += 1
+                classified[log_id] += 1
     return {
         "lines": len(lines),
         "signatures": dict(sorted(signature_counts.items())),
+        "non_kernel": dict(sorted(non_kernel.items())),
+        "non_kernel_by_log": dict(sorted(classified.items())),
+        "non_kernel_total": sum(non_kernel.values()),
         "top": [{"count": count, "normalized": text} for text, count in normalized.most_common(20)],
     }
 

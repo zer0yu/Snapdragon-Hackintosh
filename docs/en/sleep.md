@@ -73,6 +73,11 @@ ioreg -l -w 0 | grep -E 'X1EGpuIdleUnpins|X1EGpuIdleUnpinMiB|X1EGpuSlumberEntrie
 
 Expect `ext=1` and rising `rpmh_skip` while an external display is online, `wdt=` counters from the GWDT escort, and the GPU idle counters increasing under normal compositing. To disable only the idle BO sweep for diagnostics, add `x1e-gpu-idle-unpin-ms=0` to a separate boot entry.
 
+### Battery sleep guard and Wi-Fi sleep budget (2026-12-28, source/tests only)
+
+- `X1EGopDisplay.cpp` now arms `X1EBatterySleepGuard` on sleep entry: transient sleep-time PMIC/GLINK updates that look like AC loss are held until wake, while genuine unplug, full-charge and charge-limit transitions pass through; post-wake re-poll is logged (`guard=` in `X1EBattery` IORegistry). This does not replace the required AC/charging and raw-mWh device verification.
+- `X1EWifi::setPowerState(kOff)` shares a 200 ms PM wait budget across radio-stop and M3 entry (`X1EWifiSleepPolicy.h`), keeping the existing `cancelSystemSleep` path and `x1e-wifi-sleep-mode=1` fallback. Host tests cover the budget, but live sleep/wake and IP continuity remain BLOCKED until an approved build is deployed.
+
 ## Hardware Safety Red Lines (Do Not Enable)
 
 * **Forbidden RPMh mask bits**: Never enable `0x10 (mmcx.lvl)` (powers down DPU, causing permanent black screen until reboot), `0x80 (xo.lvl)`, or `0x800 (lnoc.lvl / xo2.lvl)` (both trigger an immediate hard reboot back to Ubuntu; `0x800` is blocked by the `0x7FF` sysctl/boot-arg ceiling).

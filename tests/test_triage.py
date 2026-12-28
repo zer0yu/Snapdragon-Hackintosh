@@ -23,6 +23,12 @@ class TriageTests(unittest.TestCase):
             "2026-12-20 E coremedia VT-DS signalled err=-12903",
             "2026-12-20 E kernel dec=2 decOk=0 uuid 12345678-1234-1234-1234-1234567890ab ip 192.168.1.25 mac 02:11:22:33:44:55",
             "2026-12-20 E x1e-vt-encoderd decOpen failed codec=2 3840x2160",
+            "2026-12-20 E Dia CommandBarRanking __NSArray0 objectAtIndex exception",
+            "2026-12-20 E ghostty SetStoreUpdateService not properly entitled",
+            "2026-12-20 E IOHIDLibUserClient Typeless is not entitled for keyboard access",
+            "2026-12-20 E contactsd Sandbox access to file-write-create denied",
+            "2026-12-20 E XProtectRemediator Pirrit Unhandled type",
+            "2026-12-20 E cfprefsd Couldn't open preference file",
             "noise line",
         ]
         result = TRIAGE.triage_lines(lines)
@@ -31,6 +37,16 @@ class TriageTests(unittest.TestCase):
         self.assertEqual(result["signatures"]["cryptexd_preboot"], 1)
         self.assertEqual(result["signatures"]["video_wallpaper_12903"], 1)
         self.assertEqual(result["signatures"]["vpu_decode_stall"], 1)
+        self.assertEqual(result["non_kernel"]["dia_ranking_crash"], 1)
+        self.assertEqual(result["non_kernel"]["spotlight_donation_denied"], 1)
+        self.assertEqual(result["non_kernel"]["hid_entitlement_denied"], 1)
+        self.assertEqual(result["non_kernel"]["contacts_sandbox_write"], 1)
+        self.assertEqual(result["non_kernel"]["xprotect_remediator"], 1)
+        self.assertEqual(result["non_kernel"]["cfprefsd_missing_pref"], 1)
+        self.assertEqual(result["non_kernel_by_log"]["LOG-12A"], 1)
+        self.assertEqual(result["non_kernel_total"], 6)
+        # Driver-related BLE VSC remains a driver signature, not non-kernel noise.
+        self.assertNotIn("ble_vsc_701", result["non_kernel"])
         self.assertTrue(any("12345678" not in item["normalized"] and "<UUID>" in item["normalized"] for item in result["top"]))
         with tempfile.TemporaryDirectory() as td:
             reports = Path(td)

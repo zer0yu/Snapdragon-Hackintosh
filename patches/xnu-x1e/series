@@ -48,3 +48,8 @@
 0048-x1e-large-anon-mmap-natural-align.patch
 0049-x1e-fast-timebase-traps.patch
 0050-x1e-batched-refmod-clear.patch
+0051-x1e-host-vm-stats-newer-revision.patch
+0052-x1e-work-interval-instance-start-update-finish.patch
+0053-x1e-work-interval-release-thread-group.patch
+0054-x1e-work-interval-create2-privilege-selection.patch
+0055-x1e-priv-restore-work-interval-mac-policy.patch
