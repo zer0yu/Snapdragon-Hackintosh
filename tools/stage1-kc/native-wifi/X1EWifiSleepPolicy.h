@@ -1,15 +1,32 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Bounded IOPM kOff budget for X1EWifi (LOG-07). The PM callback must not sit
-// through multi-second MHI waits: all kOff phases share one 200 ms deadline,
-// while cancelSystemSleep and sleep-mode 1/2 fallback stay intact.
+// X1EWifi IOPower kOff policy:
+//   - the Wi-Fi worker owns radio/MHI teardown and acknowledges through a late
+//     IOPM deadline, so the PM thread is never blocked on MHI;
+//   - a failed MHI M3 entry after radio teardown is a lost power saving, not
+//     a disk-safety condition: fall back to mode-1 radio-off + park without
+//     cancelling system sleep (cancel would make powerd retry every second);
+//   - an incomplete radio teardown must not be parked and mislabeled mode-1:
+//     restore radio-on/no-park instead, still without cancelling sleep.
 #ifndef X1E_WIFI_SLEEP_POLICY_H
 #define X1E_WIFI_SLEEP_POLICY_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
-static const uint32_t kX1EWifiSleepBudgetMs = 200u;
-static const uint32_t kX1EWifiSleepStepMs = 10u;
+static const uint32_t kX1EWifiSleepAckTimeoutUs = 4000000u;
+static const uint32_t kX1EWifiSleepBudgetMs = 3000u;
+static const uint32_t kX1EWifiSleepStepMs = 2u;
 static const uint32_t kX1EWifiM3DrainMs = 30u;
+
+enum x1e_wifi_sleep_plan {
+    X1E_WIFI_SLEEP_MODE1_FALLBACK = 0,
+    X1E_WIFI_SLEEP_MHI_M3 = 1,
+};
+
+static inline enum x1e_wifi_sleep_plan x1eWifiSleepPlan(uint32_t mode, bool radioStopped)
+{
+    return (mode >= 2u && radioStopped) ? X1E_WIFI_SLEEP_MHI_M3 : X1E_WIFI_SLEEP_MODE1_FALLBACK;
+}
 
 static inline uint32_t x1eWifiSleepRemainingMs(uint64_t startMs, uint64_t nowMs,
                                                uint32_t budgetMs = kX1EWifiSleepBudgetMs)

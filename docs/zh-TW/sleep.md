@@ -76,7 +76,7 @@ ioreg -l -w 0 | grep -E 'X1EGpuIdleUnpins|X1EGpuIdleUnpinMiB|X1EGpuSlumberEntrie
 ### 電池睡眠保護與 Wi-Fi 睡眠預算（2026-12-28，僅原始碼與測試）
 
 - `X1EGopDisplay.cpp` 在進入睡眠時啟用 `X1EBatterySleepGuard`：睡眠期間看似 AC 掉電的瞬時 PMIC/GLINK 更新會保留至喚醒，而真實拔出、滿電與限充轉換會正常通過；喚醒重新查詢會記錄日誌（`X1EBattery` IORegistry 的 `guard=`）。此保護不取代必需的 AC/充電正確性與原始 mWh 實機驗證。
-- `X1EWifi::setPowerState(kOff)` 對停止射頻與進入 M3 共用 200 ms PM 等待預算（`X1EWifiSleepPolicy.h`），保留現有 `cancelSystemSleep` 路徑與 `x1e-wifi-sleep-mode=1` 回退。host 測試涵蓋預算邏輯，但實機睡眠/喚醒與 IP 連續性在獲准建置部署前仍為 BLOCKED。
+- `X1EWifi::setPowerState(kOff)` 僅同步靜默 AWDL，將射頻關閉、可選的 MHI M3 進入與 worker 停放交給 Wi-Fi worker 執行，並回傳 4 s IOPM 延遲應答期限（`X1EWifiSleepPolicy.h`；worker 預算 3 s）。worker 先排空已排隊的關射頻操作（`nw_wifi_teardown_pending` 清零），再請求進入 M3；M3 失敗時降級為 mode-1（關射頻 + 停放）；射頻排空未完成時恢復 radio-on/no-park 回退，不誤報 mode-1。不再呼叫 `cancelSystemSleep`（舊的 200 ms 預算加取消導致了 `x1e.cancelled` 反覆自喚醒），並用單調 sleep/wake generation 防止延遲 worker 在喚醒後停放。host 測試涵蓋策略 helper，但實機睡眠/喚醒與 IP 連續性在獲准建置部署前仍為 BLOCKED。
 
 ## 硬體實測紅線（嚴禁開啟）
 

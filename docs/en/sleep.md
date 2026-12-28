@@ -76,7 +76,7 @@ Expect `ext=1` and rising `rpmh_skip` while an external display is online, `wdt=
 ### Battery sleep guard and Wi-Fi sleep budget (2026-12-28, source/tests only)
 
 - `X1EGopDisplay.cpp` now arms `X1EBatterySleepGuard` on sleep entry: transient sleep-time PMIC/GLINK updates that look like AC loss are held until wake, while genuine unplug, full-charge and charge-limit transitions pass through; post-wake re-poll is logged (`guard=` in `X1EBattery` IORegistry). This does not replace the required AC/charging and raw-mWh device verification.
-- `X1EWifi::setPowerState(kOff)` shares a 200 ms PM wait budget across radio-stop and M3 entry (`X1EWifiSleepPolicy.h`), keeping the existing `cancelSystemSleep` path and `x1e-wifi-sleep-mode=1` fallback. Host tests cover the budget, but live sleep/wake and IP continuity remain BLOCKED until an approved build is deployed.
+- `X1EWifi::setPowerState(kOff)` only quiesces AWDL synchronously and hands radio teardown, optional MHI M3 entry and worker parking to the Wi-Fi worker, returning a 4 s IOPM late-ack deadline (`X1EWifiSleepPolicy.h`; 3 s worker budget). The worker drains the queued radio-off (`nw_wifi_teardown_pending` clear) before requesting M3. If M3 fails after teardown, it falls back to mode-1 radio-off + park; if radio teardown itself does not drain, it restores a radio-on/no-park fallback instead of misreporting mode-1. It no longer calls `cancelSystemSleep` (the old 200 ms budget plus cancel caused repeated `x1e.cancelled` self-wakes), and a sticky sleep/wake generation prevents a delayed worker from parking after wake. Host tests cover the policy helpers; live sleep/wake and IP continuity remain BLOCKED until an approved build is deployed.
 
 ## Hardware Safety Red Lines (Do Not Enable)
 

@@ -1113,7 +1113,7 @@ timeout = 60
 
 [[test]]
 id = "wifi-sleep-budget"
-description = "LOG-07 X1EWifi kOff 200 ms bounded PM wait budget helper"
+description = "P2-01 X1EWifi async worker kOff budget and mode-1 fallback helper"
 paths = [
   "tools/stage1-kc/native-wifi/X1EWifiSleepPolicy.h",
   "tools/stage1-kc/native-wifi/X1EWifi.cpp",
