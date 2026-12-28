@@ -73,11 +73,11 @@ ioreg -l -w 0 | grep -E 'X1EGpuIdleUnpins|X1EGpuIdleUnpinMiB|X1EGpuSlumberEntrie
 外接顯示在線時應看到 `ext=1` 且 `rpmh_skip` 增長；`wdt=` 反映 GWDT escort 計數；正常合成負載下 GPU 閒置回收計數會增加。僅供診斷時可在單獨啟動項加入 `x1e-gpu-idle-unpin-ms=0` 關閉閒置 BO 清掃。
 
 
-### 電池睡眠保護與 Wi-Fi 睡眠預算（2026-12-28，僅原始碼與測試）
+### 電池睡眠保護、Wi-Fi 睡眠預算與 VT 喚醒（2026-12-28；live 2026-12-29）
 
 - `x1e-vt-encoderd` 在解碼進行時不再每 1 ms 輪詢 VPU 輸出：worker 以 16 ms 節奏輪詢並在閒置時事件驅動睡眠，主迴圈回退改為 10 ms。2026-12-28/29 在 26C62 上更新使用者空間後實測：30 fps HEVC 工作階段 300/300 幀解碼、0 錯誤；穩態喚醒由前一輪 45,099 次/~11 s 告警降至啟動樣本後的約 24 次/s。
 - `X1EGopDisplay.cpp` 在進入睡眠時啟用 `X1EBatterySleepGuard`：睡眠期間看似 AC 掉電的瞬時 PMIC/GLINK 更新會保留至喚醒，而真實拔出、滿電與限充轉換會正常通過；喚醒重新查詢會記錄日誌（`X1EBattery` IORegistry 的 `guard=`）。此保護不取代必需的 AC/充電正確性與原始 mWh 實機驗證。
-- `X1EWifi::setPowerState(kOff)` 僅同步靜默 AWDL，將射頻關閉、可選的 MHI M3 進入與 worker 停放交給 Wi-Fi worker 執行，並回傳 4 s IOPM 延遲應答期限（`X1EWifiSleepPolicy.h`；worker 預算 3 s）。worker 先排空已排隊的關射頻操作（`nw_wifi_teardown_pending` 清零），再請求進入 M3；M3 失敗時降級為 mode-1（關射頻 + 停放）；射頻排空未完成時恢復 radio-on/no-park 回退，不誤報 mode-1。不再呼叫 `cancelSystemSleep`（舊的 200 ms 預算加取消導致了 `x1e.cancelled` 反覆自喚醒），並用單調 sleep/wake generation 防止延遲 worker 在喚醒後停放。host 測試涵蓋策略 helper，但實機睡眠/喚醒與 IP 連續性在獲准建置部署前仍為 BLOCKED。
+- `X1EWifi::setPowerState(kOff)` 僅同步靜默 AWDL，將射頻關閉、可選的 MHI M3 進入與 worker 停放交給 Wi-Fi worker 執行，並回傳 4 s IOPM 延遲應答期限（`X1EWifiSleepPolicy.h`；worker 預算 3 s）。worker 先排空已排隊的關射頻操作（`nw_wifi_teardown_pending` 清零），再請求進入 M3；M3 失敗時降級為 mode-1（關射頻 + 停放）；射頻排空未完成時恢復 radio-on/no-park 回退，不誤報 mode-1。不再呼叫 `cancelSystemSleep`（舊的 200 ms 預算加取消導致了 `x1e.cancelled` 反覆自喚醒），並用單調 sleep/wake generation 防止延遲 worker 在喚醒後停放。host 測試涵蓋策略 helper。release-02 KC 已於 2026-12-29 部署並啟動；一次遠端無人值守 `pmset sleepnow` + RTC 計畫喚醒測試進入睡眠且未出現 `x1e.cancelled` 取消對，但約 60 s 後以新 boot 返回，因此實機睡眠/喚醒、M3 與 IP 連續性仍未驗證，需人工 lid/鍵盤喚醒複測；長週期 V5 仍為 BLOCKED。
 
 ## 硬體實測紅線（嚴禁開啟）
 

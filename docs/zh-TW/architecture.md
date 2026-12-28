@@ -100,7 +100,7 @@ GPU 使用者空間是 Metal 外掛 `NativeAdrenoMetalV2.bundle`，基於 UniXNU
 - **GPU/輸入/使用者空間（LOG-01/02/06/09）：** host 測試涵蓋 BO 生命週期不變量、預設空清單且具所有權紀錄的 disabled-jobs 框架、AirPlay/ScreenSharing 預設值安裝器、僅匹配觸控螢幕（Vendor 10182/Product 291）的 codeless `X1EHIDEventDriver` personality。
 - **Wi-Fi/電池睡眠（LOG-05/07）：** Wi-Fi worker 非同步執行 `kOff`（4 s IOPM 延遲應答期限、3 s 準備預算；先排空射頻關閉再可選進入 MHI M3；M3 失敗降級為 mode-1 關射頻+停放，射頻排空未完成則恢復 radio-on/no-park，均不取消系統睡眠）、M3 恢復狀態模型、掃描 IE 完整 TLV 邊界/截斷、`X1EBatterySleepGuard.h` AC 狀態保護以及 `X1EGopDisplay.cpp` 限速 PMIC/GLINK 喚醒診斷；主動 PD 屬性寫入在韌體 ABI 確認前保持停用。
 - **ANE（LOG-08）：** 編譯/儲存前有界內容指紋負快取、依後端區分失敗原因、合成 MIL fixture、失敗回滾 Apple ANE 的 fail-safe bootstrap/npud 啟動腳本，以及 `x1e-cdsp-npu-boot.sh` 的 VPU33 按需啟動（視訊閒置時在登入後執行一次 boot+SYS_INIT 初始化；閒置下電仍由核心 opt-in 的 `x1e-vpu-idle-ms` 策略控制；CDSP/NPUD/ANED 啟動不再依賴視訊工作階段）。
-- **驗證邊界：** 以上均為原始碼與主機測試驗證；統一 KC 建置因缺少離線輸入而阻塞，實機安裝、睡眠功耗與壓力驗證尚未執行。
+- **驗證邊界：** 以上在 2026-12-28 日誌修復批次中為原始碼與主機測試驗證；2026-12-29 Stage-B 實機驗證（release-02 KC、CDSP/NPUD/ANED 冷啟動、ANE 合成 e2e、VT daemon 喚醒）記錄於 `HANDOFF.md`、`STATUS.md` 與 `docs/phase-2/status.md` §6。遠端無人值守睡眠/喚醒約 60 s 後重啟，仍需人工 lid/鍵盤測試；長週期 V5 尚未驗證。
 
 ## 安全設計
 
